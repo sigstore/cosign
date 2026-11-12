@@ -34,6 +34,7 @@ type AttestOptions struct {
 	BundlePath        string
 	NoSigningConfig   bool
 	SigningConfigPath string
+	SkipIfSigned      bool
 	TrustedRootPath   string
 
 	Fulcio      FulcioOptions
@@ -94,6 +95,9 @@ func (o *AttestOptions) AddFlags(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&o.BundlePath, "bundle", "",
 		"write everything required to verify the blob to a FILE")
 	_ = cmd.MarkFlagFilename("bundle", bundleExts...)
+
+	cmd.Flags().BoolVar(&o.SkipIfSigned, "skip-if-signed", false,
+		"do not attest a digest that already has a verified attestation of the same predicate type from the identity cosign would sign as")
 
 	cmd.Flags().BoolVar(&o.NoSigningConfig, "no-signing-config", false,
 		"do not use a signing config or connect to any Sigstore services")
