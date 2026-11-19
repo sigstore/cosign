@@ -68,6 +68,8 @@ type VerifyBlobCmd struct {
 	Offline                      bool
 	UseSignedTimestamps          bool
 	IgnoreTlog                   bool
+	RekorThreshold               int
+	TimestampThreshold           int
 	HashAlgorithm                crypto.Hash
 	AllowCertificateChain        bool
 }
@@ -112,6 +114,8 @@ func (c *VerifyBlobCmd) Exec(ctx context.Context, blobRef string) error {
 		Identities:                   identities,
 		Offline:                      c.Offline,
 		IgnoreTlog:                   c.IgnoreTlog,
+		RekorThreshold:               c.RekorThreshold,
+		TimestampThreshold:           c.TimestampThreshold,
 		UseSignedTimestamps:          c.TSACertChainPath != "" || c.UseSignedTimestamps,
 		AllowCertificateChain:        c.AllowCertificateChain,
 	}
@@ -173,9 +177,9 @@ func (c *VerifyBlobCmd) Exec(ctx context.Context, blobRef string) error {
 		return fmt.Errorf("--trusted-root only supported with --new-bundle-format")
 	}
 	if c.RFC3161TimestampPath != "" && !co.UseSignedTimestamps {
-		return fmt.Errorf("when specifying --rfc3161-timestamp-path, you must also specify --use-signed-timestamps or --timestamp-certificate-chain")
+		return fmt.Errorf("when specifying --rfc3161-timestamp-path, you must also specify --timestamp-threshold or --timestamp-certificate-chain")
 	} else if c.RFC3161TimestampPath == "" && co.UseSignedTimestamps {
-		return fmt.Errorf("when specifying --use-signed-timestamps or --timestamp-certificate-chain, you must also specify --rfc3161-timestamp-path")
+		return fmt.Errorf("when specifying --timestamp-threshold or --timestamp-certificate-chain, you must also specify --rfc3161-timestamp-path")
 	}
 
 	err = SetLegacyClientsAndKeys(ctx, c.IgnoreTlog, shouldVerifySCT(c.IgnoreSCT, c.KeyRef, c.Sk), keylessVerification(c.KeyRef, c.Sk), c.RekorURL, c.TSACertChainPath, c.CertChain, c.CARoots, c.CAIntermediates, co)

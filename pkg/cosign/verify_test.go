@@ -3043,3 +3043,80 @@ func TestGetLocalBundles_TamperedTargetManifestBlob(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "target manifest digest mismatch")
 }
+
+func TestVerifyImageSignatureTimestampThreshold(t *testing.T) {
+	privKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifier, err := signature.LoadECDSAVerifier(&privKey.PublicKey, crypto.SHA256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte{1, 2, 3, 4}
+	h := sha256.Sum256(payload)
+	sigBytes, err := privKey.Sign(rand.Reader, h[:], crypto.SHA256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b64Sig := base64.StdEncoding.EncodeToString(sigBytes)
+
+	client, err := tsaMock.NewTSAClient(tsaMock.TSAClientOptions{Time: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tsBytes, err := getTimestampedSignature(sigBytes, client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certChainPEM, err := cryptoutils.MarshalCertificatesToPEM(client.CertChain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaves, intermediates, roots, err := splitPEMCertificateChain(certChainPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sigWithoutTS, err := static.NewSignature(payload, b64Sig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sigWithTS, err := static.NewSignature(payload, b64Sig,
+		static.WithRFC3161Timestamp(&bundle.RFC3161Timestamp{SignedRFC3161Timestamp: tsBytes}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name      string
+		sig       oci.Signature
+		threshold int
+		wantErr   bool
+	}{
+		{name: "no timestamp, optional", sig: sigWithoutTS, threshold: 0},
+		{name: "no timestamp, required", sig: sigWithoutTS, threshold: 1, wantErr: true},
+		{name: "timestamp, optional", sig: sigWithTS, threshold: 0},
+		{name: "timestamp, required", sig: sigWithTS, threshold: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := VerifyImageSignature(context.TODO(), tc.sig, v1.Hash{}, &CheckOpts{
+				SigVerifier:                 verifier,
+				IgnoreTlog:                  true,
+				UseSignedTimestamps:         true,
+				TimestampThreshold:          tc.threshold,
+				TSACertificate:              leaves[0],
+				TSAIntermediateCertificates: intermediates,
+				TSARootCertificates:         roots,
+			})
+			if tc.wantErr {
+				var vf *VerificationFailure
+				if !errors.As(err, &vf) {
+					t.Fatalf("expected %T, got %T (%v)", vf, err, err)
+				}
+			} else if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+		})
+	}
+}
