@@ -61,9 +61,11 @@ const (
 	VariableSigstoreTSACertificateFile Variable = "SIGSTORE_TSA_CERTIFICATE_FILE"
 
 	// TUF environment variables
-	VariableTUFRootDir  Variable = "TUF_ROOT"
-	VariableTUFMirror   Variable = "TUF_MIRROR"
-	VariableTUFRootJSON Variable = "TUF_ROOT_JSON"
+	VariableTUFRootDir     Variable = "TUF_ROOT"
+	VariableTUFMirror      Variable = "TUF_MIRROR"
+	VariableTUFRootJSON    Variable = "TUF_ROOT_JSON"
+	VariableTUFPQCMirror   Variable = "TUF_PQC_MIRROR"
+	VariableTUFPQCRootJSON Variable = "TUF_PQC_ROOT_JSON"
 
 	// Other external environment variables
 	VariableGitHubHost                Variable = "GITHUB_HOST"
@@ -165,6 +167,18 @@ var (
 		VariableTUFRootJSON: {
 			Description: "path to the TUF root.json file used to initialize and update a local TUF repository. Use with TUF_MIRROR to refresh TUF metadata during signing and verification commands. Setting this will cause cosign to attempt to use trusted_root.json if available and will ignore custom TUF metadata.",
 			Expects:     "path to root.json",
+			Sensitive:   false,
+			External:    true,
+		},
+		VariableTUFPQCMirror: {
+			Description: "URL of the PQC TUF mirror. Use with TUF_PQC_ROOT_JSON to refresh PQC TUF metadata during signing and verification commands. Overrides the PQC mirror set by `cosign initialize`.",
+			Expects:     "URL of the PQC TUF mirror",
+			Sensitive:   false,
+			External:    true,
+		},
+		VariableTUFPQCRootJSON: {
+			Description: "path to the PQC TUF root.json file used to initialize and update the local PQC TUF repository. Use with TUF_PQC_MIRROR to refresh PQC TUF metadata during signing and verification commands.",
+			Expects:     "path to the PQC root.json",
 			Sensitive:   false,
 			External:    true,
 		},

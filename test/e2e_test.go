@@ -71,7 +71,6 @@ import (
 	"github.com/sigstore/cosign/v4/cmd/cosign/cli/signingconfig"
 	"github.com/sigstore/cosign/v4/cmd/cosign/cli/trustedroot"
 	cliverify "github.com/sigstore/cosign/v4/cmd/cosign/cli/verify"
-	"github.com/sigstore/cosign/v4/internal/pkg/cosign/fulcio/fulcioroots"
 	cert_test "github.com/sigstore/cosign/v4/internal/test"
 	"github.com/sigstore/cosign/v4/pkg/cosign"
 	"github.com/sigstore/cosign/v4/pkg/cosign/env"
@@ -572,9 +571,11 @@ func TestSignVerifyWithTUFMirror(t *testing.T) {
 	trustedRoot := prepareTrustedRoot(t, tsaURL)
 	signingConfigStr := prepareSigningConfig(t, fulcioURL, rekorURL, "unused", tsaURL+"/api/v1/timestamp")
 	tests := []struct {
-		name          string
-		targets       []targetInfo
-		wantVerifyErr bool
+		name    string
+		targets []targetInfo
+		// wantInitErr is set for repositories with only legacy targets and no
+		// trusted_root.json, which cosign initialize no longer supports.
+		wantInitErr bool
 	}{
 		{
 			name: "standard key names",
@@ -608,7 +609,7 @@ func TestSignVerifyWithTUFMirror(t *testing.T) {
 					source: signingConfigStr,
 				},
 			},
-			wantVerifyErr: true,
+			wantInitErr: true,
 		},
 		{
 			name: "invalid verifier key names with no usage",
@@ -642,7 +643,7 @@ func TestSignVerifyWithTUFMirror(t *testing.T) {
 					source: signingConfigStr,
 				},
 			},
-			wantVerifyErr: true,
+			wantInitErr: true,
 		},
 		{
 			name: "nonstandard key names with valid usage",
@@ -687,7 +688,7 @@ func TestSignVerifyWithTUFMirror(t *testing.T) {
 					source: signingConfigStr,
 				},
 			},
-			wantVerifyErr: true,
+			wantInitErr: true,
 		},
 		{
 			name: "trusted root",
@@ -712,7 +713,12 @@ func TestSignVerifyWithTUFMirror(t *testing.T) {
 				must(tuf.update(tufMirror, test.targets), t)
 			}
 			rootPath := filepath.Join(tufMirror, "1.root.json")
-			must(initialize.DoInitialize(ctx, rootPath, mirror), t)
+			err := initialize.DoInitialize(ctx, rootPath, mirror)
+			if test.wantInitErr {
+				mustErr(err, t)
+				return
+			}
+			must(err, t)
 
 			identityToken, err := getOIDCToken()
 			if err != nil {
@@ -755,11 +761,7 @@ func TestSignVerifyWithTUFMirror(t *testing.T) {
 				UseSignedTimestamps: true,
 			}
 			gotErr = verifyCmd.Exec(ctx, []string{imgName})
-			if test.wantVerifyErr {
-				mustErr(gotErr, t)
-			} else {
-				must(gotErr, t)
-			}
+			must(gotErr, t)
 
 			// Sign a blob
 			blob := "someblob"
@@ -786,11 +788,7 @@ func TestSignVerifyWithTUFMirror(t *testing.T) {
 				UseSignedTimestamps: true,
 			}
 			gotErr = verifyBlobCmd.Exec(ctx, bp)
-			if test.wantVerifyErr {
-				mustErr(gotErr, t)
-			} else {
-				must(gotErr, t)
-			}
+			must(gotErr, t)
 		})
 	}
 }
@@ -3260,11 +3258,6 @@ func TestSignBlobNonDefaultAlgorithm(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = fulcioroots.ReInit()
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	identityToken, err := getOIDCToken()
 	if err != nil {
 		t.Fatal(err)
@@ -4158,12 +4151,6 @@ func TestManifestVerify(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// unset the roots that were generated for timestamp signing, they won't work here
-	err = fulcioroots.ReInit()
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	identityToken, err := getOIDCToken()
 	if err != nil {
 		t.Fatal(err)
@@ -4373,12 +4360,6 @@ func TestSignVerifyKeyless(t *testing.T) {
 
 	// set up SIGSTORE_ variables to point to keys for the local instances
 	err := setLocalEnv(t, td)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// unset the roots that were generated for timestamp signing, they won't work here
-	err = fulcioroots.ReInit()
 	if err != nil {
 		t.Fatal(err)
 	}
