@@ -167,6 +167,13 @@ func (v *verifyTrustedMaterial) PublicKeyVerifier(hint string) (root.TimeConstra
 	return v.keyTrustedMaterial.PublicKeyVerifier(hint)
 }
 
+func (v *verifyTrustedMaterial) PublicKeyVerifiers() []root.TimeConstrainedVerifier {
+	if v.keyTrustedMaterial == nil {
+		return nil
+	}
+	return v.keyTrustedMaterial.PublicKeyVerifiers()
+}
+
 func (co *CheckOpts) rekorThreshold() int {
 	if co.RekorThreshold > 0 {
 		return co.RekorThreshold
