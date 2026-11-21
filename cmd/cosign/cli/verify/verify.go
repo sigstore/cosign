@@ -80,6 +80,17 @@ func (c *VerifyCommand) Exec(ctx context.Context, images []string) (err error) {
 		return &options.PubKeyParseError{}
 	}
 
+	if c.ExperimentalPQCOnly {
+		if err := ValidatePQCOnlyFlags(
+			c.IgnoreTlog,
+			c.Sk,
+			c.UseSignedTimestamps || c.TimestampThreshold > 0,
+		); err != nil {
+			return err
+		}
+		WarnExperimentalPQCOnly(ctx)
+	}
+
 	var identities []cosign.Identity
 	if c.KeyRef == "" && !c.Sk {
 		identities, err = c.Identities()
@@ -115,7 +126,24 @@ func (c *VerifyCommand) Exec(ctx context.Context, images []string) (err error) {
 		MaxWorkers:                   c.MaxWorkers,
 		UseSignedTimestamps:          c.UseSignedTimestamps,
 		AllowCertificateChain:        c.AllowCertificateChain,
+		PQCOnly:                      c.ExperimentalPQCOnly,
 	}
+
+	// User provides a key. Otherwise, verification requires a Fulcio certificate
+	// or OIDC transparency log identity provided in an attached bundle.
+	var closeSV func()
+	co.SigVerifier, closeSV, err = LoadVerifierFromKey(ctx, c.KeyRef, c.Slot, c.Sk)
+	if err != nil {
+		return fmt.Errorf("loading verifier from key opts: %w", err)
+	}
+	defer closeSV()
+
+	if c.ExperimentalPQCOnly {
+		if err := ValidatePQCOnlyVerifier(co.SigVerifier); err != nil {
+			return err
+		}
+	}
+
 	vOfflineKey := verifyOfflineWithKey(c.KeyRef, c.Sk, co)
 	err = SetTrustedMaterial(c.TrustedRootPath, vOfflineKey, co)
 	if err != nil {
@@ -125,15 +153,6 @@ func (c *VerifyCommand) Exec(ctx context.Context, images []string) (err error) {
 	if c.CheckClaims {
 		co.ClaimVerifier = cosign.IntotoSubjectClaimVerifier
 	}
-
-	// User provides a key. Otherwise, verification requires a Fulcio certificate
-	// provided in an attached bundle or OCI annotation.
-	var closeSV func()
-	co.SigVerifier, closeSV, err = LoadVerifierFromKey(ctx, c.KeyRef, c.Slot, c.Sk)
-	if err != nil {
-		return fmt.Errorf("loading verifier from key opts: %w", err)
-	}
-	defer closeSV()
 
 	fulcioVerified := (co.SigVerifier == nil)
 
