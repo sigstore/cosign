@@ -63,7 +63,10 @@ func LoadVerifierFromKey(ctx context.Context, keyRef, slot string, sk bool) (sig
 	return nil, func() {}, nil
 }
 
-// SetTrustedMaterial sets TrustedMaterial on CheckOpts, either from the provided trusted root path or from TUF.
+// SetTrustedMaterial sets TrustedMaterial and PQCTrustedMaterial on CheckOpts, either from the provided trusted
+// root path or from TUF. A trusted root file is used for both v1 and v2 bundles. From TUF, TrustedMaterial is
+// loaded from the classical repository and PQCTrustedMaterial from the PQC repository, for each repository that
+// is configured. If no PQC repository is configured, v2 bundles fail verification.
 func SetTrustedMaterial(trustedRootPath string, verifyOnlyWithKey bool, co *cosign.CheckOpts) error {
 	var err error
 	if trustedRootPath != "" {
@@ -71,15 +74,47 @@ func SetTrustedMaterial(trustedRootPath string, verifyOnlyWithKey bool, co *cosi
 		if err != nil {
 			return fmt.Errorf("loading trusted root: %w", err)
 		}
+		co.PQCTrustedMaterial = co.TrustedMaterial
 		return nil
 	}
 	if verifyOnlyWithKey {
 		return nil
 	}
-	co.TrustedMaterial, err = cosign.TrustedRoot()
+	hasClassical, err := cosign.HasTUFRepo(cosign.ClassicalTUFRepo)
 	if err != nil {
 		return fmt.Errorf("getting trusted root from TUF for bundle verification: %w", err)
 	}
+	hasPQC, err := cosign.HasPQCRepo()
+	if err != nil {
+		return fmt.Errorf("getting PQC trusted root from TUF for bundle verification: %w", err)
+	}
+	if hasClassical || !hasPQC {
+		co.TrustedMaterial, err = cosign.TrustedRoot()
+		if err != nil {
+			return fmt.Errorf("getting trusted root from TUF for bundle verification: %w", err)
+		}
+	}
+	if !hasPQC {
+		co.PQCTrustedMaterialErr = fmt.Errorf("PQC %w (run `cosign initialize`)", cosign.ErrTUFRepoNotConfigured)
+		return nil
+	}
+	return setPQCTrustedMaterial(co, cosign.PQCTrustedRoot)
+}
+
+// setPQCTrustedMaterial loads the PQC trusted root. If it cannot be loaded but
+// a classical trusted root is available, the error is recorded so that only v2
+// bundles fail verification and classical v1 bundles can still be verified.
+func setPQCTrustedMaterial(co *cosign.CheckOpts, load func() (root.TrustedMaterial, error)) error {
+	tm, err := load()
+	if err == nil {
+		co.PQCTrustedMaterial = tm
+		return nil
+	}
+	err = fmt.Errorf("getting PQC trusted root from TUF for bundle verification: %w", err)
+	if co.TrustedMaterial == nil {
+		return err
+	}
+	co.PQCTrustedMaterialErr = err
 	return nil
 }
 

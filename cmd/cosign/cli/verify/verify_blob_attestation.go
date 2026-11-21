@@ -131,7 +131,7 @@ func (c *VerifyBlobAttestationCommand) Exec(ctx context.Context, artifactPath st
 	if err != nil {
 		return fmt.Errorf("setting trusted material: %w", err)
 	}
-	if co.TrustedMaterial == nil && !vOfflineKey {
+	if co.TrustedMaterial == nil && co.PQCTrustedMaterial == nil && !vOfflineKey {
 		return fmt.Errorf("a trusted root is required for verification; provide one via --trusted-root")
 	}
 

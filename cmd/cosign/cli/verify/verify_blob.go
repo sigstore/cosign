@@ -100,7 +100,7 @@ func (c *VerifyBlobCmd) Exec(ctx context.Context, blobRef string) error {
 	if err != nil {
 		return fmt.Errorf("setting trusted material: %w", err)
 	}
-	if co.TrustedMaterial == nil && !vOfflineKey {
+	if co.TrustedMaterial == nil && co.PQCTrustedMaterial == nil && !vOfflineKey {
 		return fmt.Errorf("a trusted root is required for verification; provide one via --trusted-root")
 	}
 
