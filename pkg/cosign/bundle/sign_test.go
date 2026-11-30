@@ -18,9 +18,14 @@ import (
 	"bytes"
 	"context"
 	"crypto/x509"
+	"errors"
 	"testing"
 
 	"github.com/sigstore/cosign/v3/internal/test"
+	protocommon "github.com/sigstore/protobuf-specs/gen/pb-go/common/v1"
+	prototrustroot "github.com/sigstore/protobuf-specs/gen/pb-go/trustroot/v1"
+	"github.com/sigstore/sigstore-go/pkg/root"
+	"github.com/sigstore/sigstore-go/pkg/sign"
 	"github.com/sigstore/sigstore/pkg/cryptoutils"
 )
 
@@ -114,6 +119,53 @@ func TestLocalCertChainProvider_GetCertificateChain(t *testing.T) {
 				if !bytes.Equal(got[i], tc.wantDER[i]) {
 					t.Errorf("cert at index %d does not match expected DER", i)
 				}
+			}
+		})
+	}
+}
+
+func TestSignData_KeySelfVerification(t *testing.T) {
+	sc, err := root.NewSigningConfig(
+		root.SigningConfigMediaType02,
+		nil,
+		nil,
+		nil,
+		root.ServiceConfiguration{Selector: prototrustroot.ServiceSelector_ANY},
+		nil,
+		root.ServiceConfiguration{Selector: prototrustroot.ServiceSelector_ANY},
+	)
+	if err != nil {
+		t.Fatalf("creating empty signing config: %v", err)
+	}
+
+	// Non-nil TrustedMaterial enables post-signing self-verification.
+	baseTM := root.NewTrustedPublicKeyMaterial(func(string) (root.TimeConstrainedVerifier, error) {
+		return nil, errors.New("not used directly")
+	})
+
+	testCases := []struct {
+		name string
+		alg  protocommon.PublicKeyDetails
+	}{
+		{name: "Ed25519ph", alg: protocommon.PublicKeyDetails_PKIX_ED25519_PH},
+		{name: "ECDSA P-256", alg: protocommon.PublicKeyDetails_PKIX_ECDSA_P256_SHA_256},
+		{name: "ECDSA P-384", alg: protocommon.PublicKeyDetails_PKIX_ECDSA_P384_SHA_384},
+		{name: "RSA PKCS1v15 2048", alg: protocommon.PublicKeyDetails_PKIX_RSA_PKCS1V15_2048_SHA256},
+	}
+
+	content := &sign.PlainData{Data: []byte("hello world")}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			kp, err := sign.NewEphemeralKeypair(&sign.EphemeralKeypairOptions{Algorithm: tc.alg})
+			if err != nil {
+				t.Fatalf("creating ephemeral keypair: %v", err)
+			}
+			bundleBytes, err := SignData(t.Context(), content, kp, "", nil, nil, sc, baseTM, SignOptions{})
+			if err != nil {
+				t.Fatalf("SignData failed: %v", err)
+			}
+			if len(bundleBytes) == 0 {
+				t.Fatal("expected non-empty bundle JSON")
 			}
 		})
 	}
