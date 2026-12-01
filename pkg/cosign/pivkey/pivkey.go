@@ -271,13 +271,14 @@ func (k *Key) Sign(ctx context.Context, rawPayload []byte) ([]byte, []byte, erro
 
 func (k *Key) SignMessage(message io.Reader, opts ...signature.SignOption) ([]byte, error) {
 	signer := k.Priv.(crypto.Signer)
-	h := sha256.New()
-	if _, err := io.Copy(h, message); err != nil {
-		return nil, err
-	}
-	sig, err := signer.Sign(rand.Reader, h.Sum(nil), crypto.SHA256)
+	digest, hf, err := signature.ComputeDigestForSigning(
+		message,
+		crypto.SHA256,
+		[]crypto.Hash{crypto.SHA256, crypto.SHA384, crypto.SHA512},
+		opts...,
+	)
 	if err != nil {
 		return nil, err
 	}
-	return sig, err
+	return signer.Sign(rand.Reader, digest, hf)
 }

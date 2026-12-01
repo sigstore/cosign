@@ -40,7 +40,10 @@ package test
 import (
 	"bytes"
 	"context"
+	"crypto"
 	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/sha512"
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
@@ -56,6 +59,8 @@ import (
 	"github.com/miekg/pkcs11"
 	. "github.com/sigstore/cosign/v3/cmd/cosign/cli/pkcs11cli"
 	"github.com/sigstore/cosign/v3/pkg/cosign/pkcs11key"
+	"github.com/sigstore/sigstore/pkg/signature"
+	"github.com/sigstore/sigstore/pkg/signature/options"
 	"github.com/stretchr/testify/require"
 )
 
@@ -322,15 +327,79 @@ func TestSignAndVerify(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	sig, err := sv.SignMessage(bytes.NewReader([]byte("hello, world!")))
+	pub, err := sk.PublicKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rsaPub, ok := pub.(*rsa.PublicKey)
+	if !ok {
+		t.Fatalf("expected *rsa.PublicKey, got %T", pub)
+	}
+
+	msg := []byte("hello, world!")
+	sum256 := sha256.Sum256(msg)
+	sum384 := sha512.Sum384(msg)
+	sum512 := sha512.Sum512(msg)
+
+	sig, err := sv.SignMessage(bytes.NewReader(msg))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	err = v.VerifySignature(bytes.NewReader(sig), bytes.NewReader([]byte("hello, world!")))
+	err = v.VerifySignature(bytes.NewReader(sig), bytes.NewReader(msg))
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	for _, tc := range []struct {
+		name   string
+		msg    io.Reader
+		hash   crypto.Hash
+		digest []byte
+		opts   []signature.SignOption
+	}{
+		{
+			name:   "nil reader with default SHA-256 WithDigest",
+			hash:   crypto.SHA256,
+			digest: sum256[:],
+			opts:   []signature.SignOption{options.WithDigest(sum256[:])},
+		},
+		{
+			name:   "nil reader with SHA-384 WithDigest",
+			hash:   crypto.SHA384,
+			digest: sum384[:],
+			opts:   []signature.SignOption{options.WithDigest(sum384[:]), options.WithCryptoSignerOpts(crypto.SHA384)},
+		},
+		{
+			name:   "nil reader with SHA-512 WithDigest",
+			hash:   crypto.SHA512,
+			digest: sum512[:],
+			opts:   []signature.SignOption{options.WithDigest(sum512[:]), options.WithCryptoSignerOpts(crypto.SHA512)},
+		},
+		{
+			name:   "reader with SHA-384 signer opts",
+			msg:    bytes.NewReader(msg),
+			hash:   crypto.SHA384,
+			digest: sum384[:],
+			opts:   []signature.SignOption{options.WithCryptoSignerOpts(crypto.SHA384)},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sig, err := sv.SignMessage(tc.msg, tc.opts...)
+			if err != nil {
+				t.Fatalf("SignMessage failed: %v", err)
+			}
+			if err := rsa.VerifyPKCS1v15(rsaPub, tc.hash, tc.digest, sig); err != nil {
+				t.Fatalf("VerifyPKCS1v15 failed: %v", err)
+			}
+		})
+	}
+
+	t.Run("unsupported hash algorithm returns error", func(t *testing.T) {
+		if _, err := sv.SignMessage(bytes.NewReader(msg), options.WithCryptoSignerOpts(crypto.SHA1)); err == nil {
+			t.Fatal("expected error for unsupported hash algorithm")
+		}
+	})
 }
 
 var newPublicKeyAttrs = []*pkcs11.Attribute{
