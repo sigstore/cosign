@@ -36,7 +36,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
+        os: [macos-latest, ubuntu-latest, windows-latest, windows-11-arm]
     env:
       OS: ${{ matrix.os }}
 
@@ -188,8 +188,16 @@ jobs:
         uses: chainguard-dev/actions/kind-diag@d496b2ab65497cac13d77ccd5038b8aae7e8c43b # v1.8.2
 
   e2e-windows-powershell-tests:
-    name: Run PowerShell E2E tests
-    runs-on: windows-latest
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          # A required check uses this exact name.
+          - os: windows-latest
+            name: Run PowerShell E2E tests
+          - os: windows-11-arm
+            name: Run PowerShell E2E tests (windows-11-arm)
     permissions:
       contents: read
     steps:
