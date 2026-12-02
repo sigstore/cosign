@@ -26,12 +26,7 @@ import (
 )
 
 type CommonVerifyOptions struct {
-	IgnoreTlog            bool
-	PrivateInfrastructure bool
 	MaxWorkers            int
-	// This is added to CommonVerifyOptions to provide a path to support
-	// it for other verify options.
-	UseSignedTimestamps   bool
 	TrustedRootPath       string
 	AllowCertificateChain bool
 	// RekorThreshold is the minimum number of verified transparency log
@@ -53,22 +48,6 @@ func (o *CommonVerifyOptions) AddFlags(cmd *cobra.Command) {
 			"Rekor v2 entries and no Rekor v1 entries. Set to 0 to not require signed timestamps, except for certificate-signed bundles with only "+
 			"Rekor v2 entries, which always require one because they have no other trusted time")
 
-	cmd.Flags().BoolVar(&o.UseSignedTimestamps, "use-signed-timestamps", false,
-		"verify rfc3161 timestamps")
-	_ = cmd.Flags().MarkDeprecated("use-signed-timestamps", "please use --timestamp-threshold=1 instead")
-
-	cmd.Flags().BoolVar(&o.IgnoreTlog, "insecure-ignore-tlog", false,
-		"ignore transparency log verification, to be used when an artifact signature has not been uploaded to the transparency log. Artifacts "+
-			"cannot be publicly verified when not included in a log")
-	_ = cmd.Flags().MarkDeprecated("insecure-ignore-tlog", "please use --rekor-threshold=0 instead")
-
-	cmd.MarkFlagsMutuallyExclusive("rekor-threshold", "insecure-ignore-tlog")
-	cmd.MarkFlagsMutuallyExclusive("timestamp-threshold", "use-signed-timestamps")
-
-	cmd.Flags().BoolVar(&o.PrivateInfrastructure, "private-infrastructure", false,
-		"skip transparency log verification when verifying artifacts in a privately deployed infrastructure")
-	_ = cmd.Flags().MarkDeprecated("private-infrastructure", "please use --rekor-threshold=0 instead")
-
 	cmd.Flags().IntVar(&o.MaxWorkers, "max-workers", cosign.DefaultMaxWorkers,
 		"the amount of maximum workers for parallel executions")
 	_ = cmd.RegisterFlagCompletionFunc("max-workers", cobra.NoFileCompletions)
@@ -82,11 +61,12 @@ func (o *CommonVerifyOptions) AddFlags(cmd *cobra.Command) {
 }
 
 var verifyOutputTypes = []string{"json", "text"} // First one is the default
-// ResolveThresholds reconciles --rekor-threshold and --timestamp-threshold
-// with the deprecated --insecure-ignore-tlog, --private-infrastructure and
-// --use-signed-timestamps flags, so that IgnoreTlog, UseSignedTimestamps,
-// RekorThreshold and TimestampThreshold are consistent. It must be called
-// after flags are parsed.
+
+// ResolveThresholds validates --rekor-threshold and --timestamp-threshold.
+// It must be called after flags are parsed. When --timestamp-threshold is not
+// set explicitly, TimestampThreshold is reset to 0, so signed timestamps are
+// required only for bundles that have Rekor v2 entries and no Rekor v1
+// entries.
 func (o *CommonVerifyOptions) ResolveThresholds(flags *pflag.FlagSet) error {
 	if o.RekorThreshold < 0 {
 		return fmt.Errorf("--rekor-threshold must be at least 0")
@@ -94,27 +74,7 @@ func (o *CommonVerifyOptions) ResolveThresholds(flags *pflag.FlagSet) error {
 	if o.TimestampThreshold < 0 {
 		return fmt.Errorf("--timestamp-threshold must be at least 0")
 	}
-	if o.PrivateInfrastructure && flags.Changed("rekor-threshold") && o.RekorThreshold > 0 {
-		return fmt.Errorf("--private-infrastructure cannot be used with a non-zero --rekor-threshold")
-	}
-
-	if flags.Changed("rekor-threshold") {
-		o.IgnoreTlog = o.RekorThreshold == 0
-	} else if o.IgnoreTlog || o.PrivateInfrastructure {
-		o.RekorThreshold = 0
-	}
-	if o.PrivateInfrastructure {
-		o.IgnoreTlog = true
-	}
-
-	// When --timestamp-threshold is unset, keep the legacy behavior: signed
-	// timestamps are verified if --use-signed-timestamps is set or the bundle
-	// only has Rekor v2 entries, and non-bundle signatures without a
-	// timestamp are accepted.
-	// A threshold of 0 in CheckOpts selects that behavior.
-	if flags.Changed("timestamp-threshold") {
-		o.UseSignedTimestamps = o.TimestampThreshold > 0
-	} else {
+	if !flags.Changed("timestamp-threshold") {
 		o.TimestampThreshold = 0
 	}
 	return nil

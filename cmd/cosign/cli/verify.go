@@ -106,11 +106,11 @@ against the transparency log.`,
 				Output:                       o.Output,
 				Annotations:                  annotations,
 				LocalImage:                   o.LocalImage,
-				IgnoreTlog:                   o.CommonVerifyOptions.IgnoreTlog,
+				IgnoreTlog:                   o.CommonVerifyOptions.RekorThreshold == 0,
 				RekorThreshold:               o.CommonVerifyOptions.RekorThreshold,
 				TimestampThreshold:           o.CommonVerifyOptions.TimestampThreshold,
 				MaxWorkers:                   o.CommonVerifyOptions.MaxWorkers,
-				UseSignedTimestamps:          o.CommonVerifyOptions.UseSignedTimestamps,
+				UseSignedTimestamps:          o.CommonVerifyOptions.TimestampThreshold > 0,
 			}
 
 			if o.CommonVerifyOptions.MaxWorkers == 0 {
@@ -124,7 +124,7 @@ against the transparency log.`,
 			ctx, cancel := context.WithTimeout(cmd.Context(), ro.Timeout)
 			defer cancel()
 
-			if o.CommonVerifyOptions.IgnoreTlog && !o.CommonVerifyOptions.PrivateInfrastructure {
+			if o.CommonVerifyOptions.RekorThreshold == 0 {
 				ui.Warnf(ctx, ignoreTLogMessage, "signature")
 			}
 
@@ -208,11 +208,11 @@ against the transparency log.`,
 				Policies:                     o.Policies,
 				LocalImage:                   o.LocalImage,
 				NameOptions:                  o.Registry.NameOptions(),
-				IgnoreTlog:                   o.CommonVerifyOptions.IgnoreTlog,
+				IgnoreTlog:                   o.CommonVerifyOptions.RekorThreshold == 0,
 				RekorThreshold:               o.CommonVerifyOptions.RekorThreshold,
 				TimestampThreshold:           o.CommonVerifyOptions.TimestampThreshold,
 				MaxWorkers:                   o.CommonVerifyOptions.MaxWorkers,
-				UseSignedTimestamps:          o.CommonVerifyOptions.UseSignedTimestamps,
+				UseSignedTimestamps:          o.CommonVerifyOptions.TimestampThreshold > 0,
 			}
 
 			if o.CommonVerifyOptions.MaxWorkers == 0 {
@@ -222,7 +222,7 @@ against the transparency log.`,
 			ctx, cancel := context.WithTimeout(cmd.Context(), ro.Timeout)
 			defer cancel()
 
-			if o.CommonVerifyOptions.IgnoreTlog && !o.CommonVerifyOptions.PrivateInfrastructure {
+			if o.CommonVerifyOptions.RekorThreshold == 0 {
 				ui.Warnf(ctx, ignoreTLogMessage, "attestation")
 			}
 
@@ -299,10 +299,10 @@ The blob may be specified as a path to a file or - for stdin.`,
 				CertGithubWorkflowRepository: o.CertVerify.CertGithubWorkflowRepository,
 				CertGithubWorkflowRef:        o.CertVerify.CertGithubWorkflowRef,
 				IgnoreSCT:                    o.CertVerify.IgnoreSCT,
-				IgnoreTlog:                   o.CommonVerifyOptions.IgnoreTlog,
+				IgnoreTlog:                   o.CommonVerifyOptions.RekorThreshold == 0,
 				RekorThreshold:               o.CommonVerifyOptions.RekorThreshold,
 				TimestampThreshold:           o.CommonVerifyOptions.TimestampThreshold,
-				UseSignedTimestamps:          o.CommonVerifyOptions.UseSignedTimestamps,
+				UseSignedTimestamps:          o.CommonVerifyOptions.TimestampThreshold > 0,
 				TrustedRootPath:              o.CommonVerifyOptions.TrustedRootPath,
 				AllowCertificateChain:        o.CommonVerifyOptions.AllowCertificateChain,
 			}
@@ -310,7 +310,7 @@ The blob may be specified as a path to a file or - for stdin.`,
 			ctx, cancel := context.WithTimeout(cmd.Context(), ro.Timeout)
 			defer cancel()
 
-			if o.CommonVerifyOptions.IgnoreTlog && !o.CommonVerifyOptions.PrivateInfrastructure {
+			if o.CommonVerifyOptions.RekorThreshold == 0 {
 				ui.Warnf(ctx, ignoreTLogMessage, "blob")
 			}
 
@@ -381,10 +381,10 @@ The blob may be specified as a path to a file.`,
 				CertGithubWorkflowRepository: o.CertVerify.CertGithubWorkflowRepository,
 				CertGithubWorkflowRef:        o.CertVerify.CertGithubWorkflowRef,
 				IgnoreSCT:                    o.CertVerify.IgnoreSCT,
-				IgnoreTlog:                   o.CommonVerifyOptions.IgnoreTlog,
+				IgnoreTlog:                   o.CommonVerifyOptions.RekorThreshold == 0,
 				RekorThreshold:               o.CommonVerifyOptions.RekorThreshold,
 				TimestampThreshold:           o.CommonVerifyOptions.TimestampThreshold,
-				UseSignedTimestamps:          o.CommonVerifyOptions.UseSignedTimestamps,
+				UseSignedTimestamps:          o.CommonVerifyOptions.TimestampThreshold > 0,
 				TrustedRootPath:              o.CommonVerifyOptions.TrustedRootPath,
 				Digest:                       o.Digest,
 				DigestAlg:                    o.DigestAlg,
@@ -402,7 +402,7 @@ The blob may be specified as a path to a file.`,
 			ctx, cancel := context.WithTimeout(cmd.Context(), ro.Timeout)
 			defer cancel()
 
-			if o.CommonVerifyOptions.IgnoreTlog && !o.CommonVerifyOptions.PrivateInfrastructure {
+			if o.CommonVerifyOptions.RekorThreshold == 0 {
 				ui.Warnf(ctx, ignoreTLogMessage, "blob attestation")
 			}
 

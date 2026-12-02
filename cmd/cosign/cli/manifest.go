@@ -97,11 +97,11 @@ against the transparency log.`,
 				Output:                       o.Output,
 				Annotations:                  annotations,
 				LocalImage:                   o.LocalImage,
-				IgnoreTlog:                   o.CommonVerifyOptions.IgnoreTlog,
+				IgnoreTlog:                   o.CommonVerifyOptions.RekorThreshold == 0,
 				RekorThreshold:               o.CommonVerifyOptions.RekorThreshold,
 				TimestampThreshold:           o.CommonVerifyOptions.TimestampThreshold,
 				MaxWorkers:                   o.CommonVerifyOptions.MaxWorkers,
-				UseSignedTimestamps:          o.CommonVerifyOptions.UseSignedTimestamps,
+				UseSignedTimestamps:          o.CommonVerifyOptions.TimestampThreshold > 0,
 			}
 
 			if o.CommonVerifyOptions.MaxWorkers == 0 {

@@ -23,13 +23,11 @@ import (
 
 func TestResolveThresholds(t *testing.T) {
 	for _, tc := range []struct {
-		name                    string
-		args                    []string
-		wantIgnoreTlog          bool
-		wantUseSignedTimestamps bool
-		wantRekorThreshold      int
-		wantTimestampThreshold  int
-		wantErr                 bool
+		name                   string
+		args                   []string
+		wantRekorThreshold     int
+		wantTimestampThreshold int
+		wantErr                bool
 	}{
 		{
 			name:               "defaults",
@@ -38,7 +36,6 @@ func TestResolveThresholds(t *testing.T) {
 		{
 			name:               "rekor threshold 0",
 			args:               []string{"--rekor-threshold=0"},
-			wantIgnoreTlog:     true,
 			wantRekorThreshold: 0, wantTimestampThreshold: 0,
 		},
 		{
@@ -47,33 +44,14 @@ func TestResolveThresholds(t *testing.T) {
 			wantRekorThreshold: 2, wantTimestampThreshold: 0,
 		},
 		{
-			name:                    "timestamp threshold 1",
-			args:                    []string{"--timestamp-threshold=1"},
-			wantUseSignedTimestamps: true,
-			wantRekorThreshold:      1, wantTimestampThreshold: 1,
+			name:               "timestamp threshold 1",
+			args:               []string{"--timestamp-threshold=1"},
+			wantRekorThreshold: 1, wantTimestampThreshold: 1,
 		},
 		{
 			name:               "timestamp threshold 0",
 			args:               []string{"--timestamp-threshold=0"},
 			wantRekorThreshold: 1, wantTimestampThreshold: 0,
-		},
-		{
-			name:               "deprecated insecure-ignore-tlog",
-			args:               []string{"--insecure-ignore-tlog"},
-			wantIgnoreTlog:     true,
-			wantRekorThreshold: 0, wantTimestampThreshold: 0,
-		},
-		{
-			name:               "deprecated private-infrastructure",
-			args:               []string{"--private-infrastructure"},
-			wantIgnoreTlog:     true,
-			wantRekorThreshold: 0, wantTimestampThreshold: 0,
-		},
-		{
-			name:                    "deprecated use-signed-timestamps",
-			args:                    []string{"--use-signed-timestamps"},
-			wantUseSignedTimestamps: true,
-			wantRekorThreshold:      1, wantTimestampThreshold: 0,
 		},
 		{
 			name:    "negative rekor threshold",
@@ -86,18 +64,18 @@ func TestResolveThresholds(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name:    "private-infrastructure with non-zero rekor threshold",
-			args:    []string{"--private-infrastructure", "--rekor-threshold=1"},
+			name:    "removed insecure-ignore-tlog",
+			args:    []string{"--insecure-ignore-tlog"},
 			wantErr: true,
 		},
 		{
-			name:    "rekor threshold with insecure-ignore-tlog",
-			args:    []string{"--rekor-threshold=1", "--insecure-ignore-tlog"},
+			name:    "removed use-signed-timestamps",
+			args:    []string{"--use-signed-timestamps"},
 			wantErr: true,
 		},
 		{
-			name:    "timestamp threshold with use-signed-timestamps",
-			args:    []string{"--timestamp-threshold=0", "--use-signed-timestamps"},
+			name:    "removed private-infrastructure",
+			args:    []string{"--private-infrastructure"},
 			wantErr: true,
 		},
 	} {
@@ -106,9 +84,6 @@ func TestResolveThresholds(t *testing.T) {
 			cmd := &cobra.Command{}
 			o.AddFlags(cmd)
 			err := cmd.ParseFlags(tc.args)
-			if err == nil {
-				err = cmd.ValidateFlagGroups()
-			}
 			if err == nil {
 				err = o.ResolveThresholds(cmd.Flags())
 			}
@@ -120,12 +95,6 @@ func TestResolveThresholds(t *testing.T) {
 			}
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
-			}
-			if o.IgnoreTlog != tc.wantIgnoreTlog {
-				t.Errorf("IgnoreTlog = %v, want %v", o.IgnoreTlog, tc.wantIgnoreTlog)
-			}
-			if o.UseSignedTimestamps != tc.wantUseSignedTimestamps {
-				t.Errorf("UseSignedTimestamps = %v, want %v", o.UseSignedTimestamps, tc.wantUseSignedTimestamps)
 			}
 			if o.RekorThreshold != tc.wantRekorThreshold {
 				t.Errorf("RekorThreshold = %d, want %d", o.RekorThreshold, tc.wantRekorThreshold)
