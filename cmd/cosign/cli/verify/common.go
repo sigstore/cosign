@@ -411,7 +411,7 @@ func shouldVerifySCT(ignoreSCT bool, keyRef string, sk bool) bool {
 // signed timestamps, and a key is explicitly provided instead of using
 // a Fulcio certificate either via a key or certificate reference or security key.
 func verifyOfflineWithKey(keyRef, certRef string, sk bool, co *cosign.CheckOpts) bool {
-	return (keyRef != "" || certRef != "" || sk) && co.IgnoreTlog && !co.UseSignedTimestamps
+	return (keyRef != "" || certRef != "" || sk) && co.IgnoreTlog && !co.UseSignedTimestamps && co.TimestampThreshold <= 0
 }
 
 // loadCertsKeylessVerification loads certificates provided as a certificate chain or CA roots + CA intermediate
