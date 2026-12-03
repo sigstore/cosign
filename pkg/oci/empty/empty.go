@@ -31,6 +31,17 @@ func Signatures() oci.Signatures {
 		base = mutate.MediaType(base, types.OCIManifestSchema1)
 		base = mutate.ConfigMediaType(base, types.OCIConfigJSON)
 	}
+	// Stamp os/architecture on the (otherwise empty) config file: the
+	// signature is pushed as an image index, and registries such as the
+	// OpenShift integrated registry reject indexes whose manifest
+	// descriptors lack a platform ("architecture/os: Required value").
+	if cf, err := base.ConfigFile(); err == nil && (cf.OS == "" || cf.Architecture == "") {
+		cf.OS = "linux"
+		cf.Architecture = "amd64"
+		if mutated, err := mutate.ConfigFile(base, cf); err == nil {
+			base = mutated
+		}
+	}
 	return &emptyImage{
 		Image: base,
 	}
