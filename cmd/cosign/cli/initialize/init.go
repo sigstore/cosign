@@ -18,6 +18,7 @@ package initialize
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -44,6 +45,16 @@ func DoInitializeStaging(ctx context.Context) error {
 	return doInitialize(ctx, "", tuf.StagingMirror, "", true)
 }
 
+var (
+	stagingPQCMirror = tuf.StagingPQCMirror
+	stagingPQCRoot   = tuf.StagingPQCRoot
+)
+
+// DoInitializeStagingPQC initializes the local TUF root cache against the experimental PQC staging repository.
+func DoInitializeStagingPQC(ctx context.Context) error {
+	return doInitialize(ctx, "", stagingPQCMirror, "", true)
+}
+
 func doInitialize(ctx context.Context, root, mirror, rootChecksum string, forceSkipChecksumValidation bool) error {
 	// Get the initial trusted root contents.
 	var rootFileBytes []byte
@@ -65,19 +76,28 @@ func doInitialize(ctx context.Context, root, mirror, rootChecksum string, forceS
 		}
 	}
 
+	normalizedMirror := strings.TrimRight(mirror, "/")
+	isStagingPQC := normalizedMirror != "" && normalizedMirror == strings.TrimRight(stagingPQCMirror, "/")
+
 	opts := tuf.DefaultOptions()
 	if root != "" {
 		opts.Root = rootFileBytes
 	}
 	if mirror != "" {
-		opts.RepositoryBaseURL = mirror
-		if mirror == tuf.StagingMirror {
-			opts.Root = tuf.StagingRoot()
+		opts.RepositoryBaseURL = normalizedMirror
+		if root == "" {
+			switch {
+			case normalizedMirror == strings.TrimRight(tuf.StagingMirror, "/"):
+				opts.Root = tuf.StagingRoot()
+			case isStagingPQC:
+				opts.Root = stagingPQCRoot()
+			}
 		}
 	}
 	if tufCacheDir := env.Getenv(env.VariableTUFRootDir); tufCacheDir != "" { //nolint:forbidigo
 		opts.CachePath = tufCacheDir
 	}
+	targetCachePath := filepath.Clean(opts.CachePath)
 
 	// Leave a hint for where the current remote is. Adopted from sigstore/sigstore TUF client.
 	remote := map[string]string{"mirror": opts.RepositoryBaseURL}
@@ -85,31 +105,51 @@ func doInitialize(ctx context.Context, root, mirror, rootChecksum string, forceS
 	if err != nil {
 		return err
 	}
-	if err := os.RemoveAll(opts.CachePath); err != nil {
-		return fmt.Errorf("clearing cache directory: %w", err)
+
+	parentDir := filepath.Dir(targetCachePath)
+	if err := os.MkdirAll(parentDir, 0o700); err != nil {
+		return fmt.Errorf("creating cache parent directory: %w", err)
 	}
-	if err := os.MkdirAll(opts.CachePath, 0o700); err != nil {
-		return fmt.Errorf("creating cache directory: %w", err)
+	stageDir, err := os.MkdirTemp(parentDir, ".cosign-tuf-init-*")
+	if err != nil {
+		return fmt.Errorf("creating staging cache directory: %w", err)
 	}
-	if err := os.WriteFile(filepath.FromSlash(filepath.Join(opts.CachePath, "remote.json")), remoteBytes, 0o600); err != nil {
+	defer os.RemoveAll(stageDir)
+
+	if err := os.WriteFile(filepath.Join(stageDir, "remote.json"), remoteBytes, 0o600); err != nil {
 		return fmt.Errorf("storing remote: %w", err)
 	}
+	opts.CachePath = stageDir
 
 	// Cache the signing config from the TUF repository
-	_, err = tufroot.FetchSigningConfigWithOptions(opts)
-	if err != nil {
-		ui.Warnf(ctx, "Could not fetch signing_config.json from the TUF mirror (encountered error: %v). It is recommended to use a signing config file rather than provide service URLs when signing.", err)
+	_, scErr := tufroot.FetchSigningConfigWithOptions(opts)
+	if scErr != nil && !isStagingPQC {
+		ui.Warnf(ctx, "Could not fetch signing_config.json from the TUF mirror (encountered error: %v). It is recommended to use a signing config file rather than provide service URLs when signing.", scErr)
 	}
 	// Cache the trusted root from the TUF repository
+	liveCtx, cancelLive := context.WithCancel(ctx)
+	defer cancelLive()
+	opts.Context = liveCtx
 	trustedRoot, err := tufroot.NewLiveTrustedRoot(opts)
 	if err != nil {
+		if isStagingPQC {
+			return fmt.Errorf("fetching trusted_root.json from PQC staging TUF mirror: %w", err)
+		}
 		ui.Warnf(ctx, "Could not fetch trusted_root.json from the TUF mirror (encountered error: %v), falling back to individual targets. It is recommended to update your TUF metadata repository to include trusted_root.json.", err)
 	}
 	if trustedRoot != nil {
-		return nil
+		if isStagingPQC && scErr != nil {
+			return fmt.Errorf("fetching signing_config.json from PQC staging TUF mirror: %w", scErr)
+		}
+		return replaceCacheDir(stageDir, targetCachePath)
 	}
 
-	// The mirror did not have a trusted_root.json, so initialize the legacy TUF targets.
+	// The mirror did not have a trusted_root.json, so promote any cached TUF v2
+	// metadata (such as root.json and signing_config.v0.2.json) and initialize
+	// the legacy TUF targets.
+	if err := replaceCacheDir(stageDir, targetCachePath); err != nil {
+		return err
+	}
 	if err := tufv1.Initialize(ctx, mirror, rootFileBytes); err != nil {
 		return err
 	}
@@ -124,5 +164,27 @@ func doInitialize(ctx context.Context, root, mirror, rootChecksum string, forceS
 	}
 
 	fmt.Println("Root status: \n", string(b))
+	return nil
+}
+
+func replaceCacheDir(stageDir, targetDir string) error {
+	var backupDir string
+	if _, err := os.Lstat(targetDir); err == nil {
+		backupDir = targetDir + ".bak-" + filepath.Base(stageDir)
+		if err := os.Rename(targetDir, backupDir); err != nil {
+			return fmt.Errorf("backing up existing cache directory: %w", err)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("inspecting existing cache directory: %w", err)
+	}
+	if err := os.Rename(stageDir, targetDir); err != nil {
+		if backupDir != "" {
+			_ = os.Rename(backupDir, targetDir)
+		}
+		return fmt.Errorf("installing cache directory: %w", err)
+	}
+	if backupDir != "" {
+		_ = os.RemoveAll(backupDir)
+	}
 	return nil
 }
