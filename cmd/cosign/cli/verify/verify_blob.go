@@ -28,7 +28,6 @@ import (
 	"github.com/sigstore/cosign/v3/internal/ui"
 	"github.com/sigstore/cosign/v3/pkg/blob"
 	"github.com/sigstore/cosign/v3/pkg/cosign"
-	sgbundle "github.com/sigstore/sigstore-go/pkg/bundle"
 	sgverify "github.com/sigstore/sigstore-go/pkg/verify"
 )
 
@@ -104,7 +103,7 @@ func (c *VerifyBlobCmd) Exec(ctx context.Context, blobRef string) error {
 		return fmt.Errorf("a trusted root is required for verification; provide one via --trusted-root")
 	}
 
-	bundle, err := sgbundle.LoadJSONFromPath(c.BundlePath, co.BundleOptions()...)
+	bundle, err := loadBundleFromPath(c.BundlePath, co.BundleOptions()...)
 	if err != nil {
 		return err
 	}

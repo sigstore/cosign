@@ -119,6 +119,14 @@ func TestVerifyBlob(t *testing.T) {
 			expectedErr: "invalid signature",
 		},
 		{
+			name:        "legacy cosign bundle",
+			blobRef:     writeBlobFile(t, td, string(blobBytes), "blob.txt"),
+			key:         pubKeyBytes,
+			bundlePath:  writeLegacyBundleFile(t, td),
+			shouldErr:   true,
+			expectedErr: "is a legacy cosign bundle; cosign v4 verifies only Sigstore bundles",
+		},
+		{
 			name:       "non-existent bundle path",
 			blobRef:    writeBlobFile(t, td, string(blobBytes), "blob.txt"),
 			key:        pubKeyBytes,

@@ -164,6 +164,21 @@ func TestVerifyBlobAttestation(t *testing.T) {
 	}
 }
 
+func TestVerifyBlobAttestationLegacyBundle(t *testing.T) {
+	td := t.TempDir()
+	cmd := VerifyBlobAttestationCommand{
+		KeyRef:          writeBlobFile(t, td, pubkey, "cosign.pub"),
+		IgnoreTlog:      true,
+		CheckClaims:     true,
+		BundlePath:      writeLegacyBundleFile(t, td),
+		TrustedRootPath: writeTrustedRootFile(t, td, "{\"mediaType\":\"application/vnd.dev.sigstore.trustedroot+json;version=0.1\"}"),
+	}
+	err := cmd.Exec(context.Background(), writeBlobFile(t, td, blobContents, "blob"))
+	if err == nil || !strings.Contains(err.Error(), "is a legacy cosign bundle; cosign v4 verifies only Sigstore bundles") {
+		t.Fatalf("expected legacy bundle error, got: %v", err)
+	}
+}
+
 func TestVerifyBlobAttestationNoCheckClaims(t *testing.T) {
 	ctx := context.Background()
 	td := t.TempDir()
