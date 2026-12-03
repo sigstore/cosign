@@ -127,7 +127,7 @@ func (c *VerifyAttestationCommand) Exec(ctx context.Context, images []string) (e
 		RekorThreshold:               c.RekorThreshold,
 		TimestampThreshold:           c.TimestampThreshold,
 		MaxWorkers:                   c.MaxWorkers,
-		UseSignedTimestamps:          c.TSACertChainPath != "" || c.UseSignedTimestamps,
+		UseSignedTimestamps:          c.TSACertChainPath != "" || c.UseSignedTimestamps || c.TimestampThreshold > 0,
 		NewBundleFormat:              c.NewBundleFormat,
 		AllowCertificateChain:        c.AllowCertificateChain,
 	}

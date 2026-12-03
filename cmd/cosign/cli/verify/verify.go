@@ -149,7 +149,7 @@ func (c *VerifyCommand) Exec(ctx context.Context, images []string) (err error) {
 		TimestampThreshold:           c.TimestampThreshold,
 		MaxWorkers:                   c.MaxWorkers,
 		ExperimentalOCI11:            c.ExperimentalOCI11,
-		UseSignedTimestamps:          c.TSACertChainPath != "" || c.UseSignedTimestamps,
+		UseSignedTimestamps:          c.TSACertChainPath != "" || c.UseSignedTimestamps || c.TimestampThreshold > 0,
 		NewBundleFormat:              c.NewBundleFormat || c.CommonVerifyOptions.NewBundleFormat,
 		AllowCertificateChain:        c.AllowCertificateChain,
 	}

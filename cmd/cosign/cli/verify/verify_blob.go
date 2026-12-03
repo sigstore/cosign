@@ -116,7 +116,7 @@ func (c *VerifyBlobCmd) Exec(ctx context.Context, blobRef string) error {
 		IgnoreTlog:                   c.IgnoreTlog,
 		RekorThreshold:               c.RekorThreshold,
 		TimestampThreshold:           c.TimestampThreshold,
-		UseSignedTimestamps:          c.TSACertChainPath != "" || c.UseSignedTimestamps,
+		UseSignedTimestamps:          c.TSACertChainPath != "" || c.UseSignedTimestamps || c.TimestampThreshold > 0,
 		AllowCertificateChain:        c.AllowCertificateChain,
 	}
 	co.NewBundleFormat = c.KeyOpts.NewBundleFormat && checkNewBundle(c.BundlePath, co.BundleOptions()...)
