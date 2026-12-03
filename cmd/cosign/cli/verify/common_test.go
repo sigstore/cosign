@@ -52,3 +52,26 @@ func setBrokenTrustedRootTUFEnv(t *testing.T) {
 	t.Setenv(env.VariableSigstoreRekorPublicKey.String(), "")
 	t.Setenv(env.VariableSigstoreTSACertificateFile.String(), "")
 }
+
+func TestVerifyOfflineWithKey(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		keyRef string
+		sk     bool
+		co     cosign.CheckOpts
+		want   bool
+	}{
+		{name: "key, tlog ignored", keyRef: "cosign.pub", co: cosign.CheckOpts{IgnoreTlog: true}, want: true},
+		{name: "security key, tlog ignored", sk: true, co: cosign.CheckOpts{IgnoreTlog: true}, want: true},
+		{name: "no key", co: cosign.CheckOpts{IgnoreTlog: true}},
+		{name: "tlog required", keyRef: "cosign.pub", co: cosign.CheckOpts{}},
+		{name: "signed timestamps", keyRef: "cosign.pub", co: cosign.CheckOpts{IgnoreTlog: true, UseSignedTimestamps: true}},
+		{name: "timestamp threshold without UseSignedTimestamps", keyRef: "cosign.pub", co: cosign.CheckOpts{IgnoreTlog: true, TimestampThreshold: 1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := verifyOfflineWithKey(tc.keyRef, tc.sk, &tc.co); got != tc.want {
+				t.Errorf("verifyOfflineWithKey() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

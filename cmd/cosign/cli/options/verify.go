@@ -16,35 +16,39 @@
 package options
 
 import (
+	"fmt"
+	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/sigstore/cosign/v3/internal/pkg/cosign"
 )
 
 type CommonVerifyOptions struct {
-	IgnoreTlog            bool
-	PrivateInfrastructure bool
 	MaxWorkers            int
-	// This is added to CommonVerifyOptions to provide a path to support
-	// it for other verify options.
-	UseSignedTimestamps   bool
 	TrustedRootPath       string
 	AllowCertificateChain bool
+	// RekorThreshold is the minimum number of verified transparency log
+	// entries. 0 skips transparency log verification.
+	RekorThreshold int
+	// TimestampThreshold is the minimum number of verified RFC3161 signed
+	// timestamps. After ResolveThresholds, it is 0 unless
+	// --timestamp-threshold was set explicitly.
+	TimestampThreshold int
 }
 
 func (o *CommonVerifyOptions) AddFlags(cmd *cobra.Command) {
-	cmd.Flags().BoolVar(&o.UseSignedTimestamps, "use-signed-timestamps", false,
-		"verify rfc3161 timestamps")
+	cmd.Flags().IntVar(&o.RekorThreshold, "rekor-threshold", 1,
+		"minimum number of verified transparency log entries. Set to 0 to skip transparency log verification, to be used when an artifact signature "+
+			"has not been uploaded to the transparency log. Artifacts cannot be publicly verified when not included in a log")
 
-	cmd.Flags().BoolVar(&o.IgnoreTlog, "insecure-ignore-tlog", false,
-		"ignore transparency log verification, to be used when an artifact signature has not been uploaded to the transparency log. Artifacts "+
-			"cannot be publicly verified when not included in a log")
-
-	cmd.Flags().BoolVar(&o.PrivateInfrastructure, "private-infrastructure", false,
-		"skip transparency log verification when verifying artifacts in a privately deployed infrastructure")
-	_ = cmd.Flags().MarkDeprecated("private-infrastructure", "please use --insecure-ignore-tlog instead")
+	cmd.Flags().IntVar(&o.TimestampThreshold, "timestamp-threshold", 1,
+		"minimum number of verified RFC3161 signed timestamps. When not set explicitly, signed timestamps are required only for bundles with "+
+			"Rekor v2 entries and no Rekor v1 entries. Set to 0 to not require signed timestamps, except for certificate-signed bundles with only "+
+			"Rekor v2 entries, which still require one unless --rekor-threshold=0 because they have no other trusted time. With both thresholds "+
+			"set to 0, certificates are checked against the current time")
 
 	cmd.Flags().IntVar(&o.MaxWorkers, "max-workers", cosign.DefaultMaxWorkers,
 		"the amount of maximum workers for parallel executions")
@@ -59,6 +63,47 @@ func (o *CommonVerifyOptions) AddFlags(cmd *cobra.Command) {
 }
 
 var verifyOutputTypes = []string{"json", "text"} // First one is the default
+
+// ResolveThresholds validates --rekor-threshold and --timestamp-threshold.
+// It must be called after flags are parsed. When --timestamp-threshold is not
+// set explicitly, TimestampThreshold is reset to 0, so signed timestamps are
+// required only for bundles that have Rekor v2 entries and no Rekor v1
+// entries.
+func (o *CommonVerifyOptions) ResolveThresholds(flags *pflag.FlagSet) error {
+	if o.RekorThreshold < 0 {
+		return fmt.Errorf("--rekor-threshold must be at least 0")
+	}
+	if o.TimestampThreshold < 0 {
+		return fmt.Errorf("--timestamp-threshold must be at least 0")
+	}
+	if err := checkRemovedVerifyEnv(); err != nil {
+		return err
+	}
+	if !flags.Changed("timestamp-threshold") {
+		o.TimestampThreshold = 0
+	}
+	return nil
+}
+
+// removedVerifyEnv lists environment variables for verify flags removed in
+// v4, with the setting that replaces a true value. Viper only binds
+// variables for registered flags, so without this check a leftover
+// COSIGN_USE_SIGNED_TIMESTAMPS=true would silently stop requiring signed
+// timestamps.
+var removedVerifyEnv = []struct{ name, replacement string }{
+	{"COSIGN_INSECURE_IGNORE_TLOG", "COSIGN_REKOR_THRESHOLD=0"},
+	{"COSIGN_PRIVATE_INFRASTRUCTURE", "COSIGN_REKOR_THRESHOLD=0"},
+	{"COSIGN_USE_SIGNED_TIMESTAMPS", "COSIGN_TIMESTAMP_THRESHOLD=1"},
+}
+
+func checkRemovedVerifyEnv() error {
+	for _, v := range removedVerifyEnv {
+		if _, ok := os.LookupEnv(v.name); ok { //nolint:forbidigo // removed variables are not registered in pkg/cosign/env
+			return fmt.Errorf("%s is no longer supported: if it is true, set %s instead; otherwise unset it", v.name, v.replacement)
+		}
+	}
+	return nil
+}
 
 // VerifyOptions is the top level wrapper for the `verify` command.
 type VerifyOptions struct {

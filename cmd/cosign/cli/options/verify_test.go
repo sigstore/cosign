@@ -1,0 +1,130 @@
+//
+// Copyright 2026 The Sigstore Authors.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package options
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/spf13/cobra"
+)
+
+func TestResolveThresholds(t *testing.T) {
+	for _, tc := range []struct {
+		name                   string
+		args                   []string
+		wantRekorThreshold     int
+		wantTimestampThreshold int
+		wantErr                bool
+	}{
+		{
+			name:               "defaults",
+			wantRekorThreshold: 1, wantTimestampThreshold: 0,
+		},
+		{
+			name:               "rekor threshold 0",
+			args:               []string{"--rekor-threshold=0"},
+			wantRekorThreshold: 0, wantTimestampThreshold: 0,
+		},
+		{
+			name:               "rekor threshold 2",
+			args:               []string{"--rekor-threshold=2"},
+			wantRekorThreshold: 2, wantTimestampThreshold: 0,
+		},
+		{
+			name:               "timestamp threshold 1",
+			args:               []string{"--timestamp-threshold=1"},
+			wantRekorThreshold: 1, wantTimestampThreshold: 1,
+		},
+		{
+			name:               "timestamp threshold 0",
+			args:               []string{"--timestamp-threshold=0"},
+			wantRekorThreshold: 1, wantTimestampThreshold: 0,
+		},
+		{
+			name:    "negative rekor threshold",
+			args:    []string{"--rekor-threshold=-1"},
+			wantErr: true,
+		},
+		{
+			name:    "negative timestamp threshold",
+			args:    []string{"--timestamp-threshold=-1"},
+			wantErr: true,
+		},
+		{
+			name:    "removed insecure-ignore-tlog",
+			args:    []string{"--insecure-ignore-tlog"},
+			wantErr: true,
+		},
+		{
+			name:    "removed use-signed-timestamps",
+			args:    []string{"--use-signed-timestamps"},
+			wantErr: true,
+		},
+		{
+			name:    "removed private-infrastructure",
+			args:    []string{"--private-infrastructure"},
+			wantErr: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o := &CommonVerifyOptions{}
+			cmd := &cobra.Command{}
+			o.AddFlags(cmd)
+			err := cmd.ParseFlags(tc.args)
+			if err == nil {
+				err = o.ResolveThresholds(cmd.Flags())
+			}
+			if tc.wantErr {
+				if err == nil {
+					t.Fatal("expected error")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if o.RekorThreshold != tc.wantRekorThreshold {
+				t.Errorf("RekorThreshold = %d, want %d", o.RekorThreshold, tc.wantRekorThreshold)
+			}
+			if o.TimestampThreshold != tc.wantTimestampThreshold {
+				t.Errorf("TimestampThreshold = %d, want %d", o.TimestampThreshold, tc.wantTimestampThreshold)
+			}
+		})
+	}
+}
+
+func TestResolveThresholdsRemovedEnv(t *testing.T) {
+	for _, name := range []string{
+		"COSIGN_INSECURE_IGNORE_TLOG",
+		"COSIGN_PRIVATE_INFRASTRUCTURE",
+		"COSIGN_USE_SIGNED_TIMESTAMPS",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, "true")
+			o := &CommonVerifyOptions{}
+			cmd := &cobra.Command{}
+			o.AddFlags(cmd)
+			if err := cmd.ParseFlags(nil); err != nil {
+				t.Fatal(err)
+			}
+			err := o.ResolveThresholds(cmd.Flags())
+			if err == nil || !strings.Contains(err.Error(), name) {
+				t.Fatalf("expected error naming %s, got %v", name, err)
+			}
+		})
+	}
+}

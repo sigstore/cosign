@@ -234,5 +234,5 @@ func PrintVerification(ctx context.Context, verified []oci.Signature, output str
 // signed timestamps, and a key is explicitly provided instead of using
 // a Fulcio certificate either via a key or security key.
 func verifyOfflineWithKey(keyRef string, sk bool, co *cosign.CheckOpts) bool {
-	return (keyRef != "" || sk) && co.IgnoreTlog && !co.UseSignedTimestamps
+	return (keyRef != "" || sk) && co.IgnoreTlog && !co.UseSignedTimestamps && co.TimestampThreshold <= 0
 }
