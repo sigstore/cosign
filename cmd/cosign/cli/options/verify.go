@@ -65,23 +65,24 @@ func (o *CommonVerifyOptions) AddFlags(cmd *cobra.Command) {
 	cmd.Flags().IntVar(&o.TimestampThreshold, "timestamp-threshold", 1,
 		"minimum number of verified RFC3161 signed timestamps. When not set explicitly, signed timestamps are required only for bundles with "+
 			"Rekor v2 entries and no Rekor v1 entries. Set to 0 to not require signed timestamps, except for certificate-signed bundles with only "+
-			"Rekor v2 entries, which always require one because they have no other trusted time")
+			"Rekor v2 entries, which still require one unless --rekor-threshold=0 because they have no other trusted time. With both thresholds "+
+			"set to 0, certificates are checked against the current time")
 
 	cmd.Flags().BoolVar(&o.UseSignedTimestamps, "use-signed-timestamps", false,
 		"verify rfc3161 timestamps")
-	_ = cmd.Flags().MarkDeprecated("use-signed-timestamps", "please use --timestamp-threshold=1 instead")
+	_ = cmd.Flags().MarkDeprecated("use-signed-timestamps", "replace --use-signed-timestamps=true with --timestamp-threshold=1, or remove --use-signed-timestamps=false")
 
 	cmd.Flags().BoolVar(&o.IgnoreTlog, "insecure-ignore-tlog", false,
 		"ignore transparency log verification, to be used when an artifact signature has not been uploaded to the transparency log. Artifacts "+
 			"cannot be publicly verified when not included in a log")
-	_ = cmd.Flags().MarkDeprecated("insecure-ignore-tlog", "please use --rekor-threshold=0 instead")
+	_ = cmd.Flags().MarkDeprecated("insecure-ignore-tlog", "replace --insecure-ignore-tlog=true with --rekor-threshold=0, or remove --insecure-ignore-tlog=false")
 
 	cmd.MarkFlagsMutuallyExclusive("rekor-threshold", "insecure-ignore-tlog")
 	cmd.MarkFlagsMutuallyExclusive("timestamp-threshold", "use-signed-timestamps")
 
 	cmd.Flags().BoolVar(&o.PrivateInfrastructure, "private-infrastructure", false,
 		"skip transparency log verification when verifying artifacts in a privately deployed infrastructure")
-	_ = cmd.Flags().MarkDeprecated("private-infrastructure", "please use --rekor-threshold=0 instead")
+	_ = cmd.Flags().MarkDeprecated("private-infrastructure", "replace --private-infrastructure=true with --rekor-threshold=0, or remove --private-infrastructure=false")
 
 	cmd.Flags().BoolVar(&o.ExperimentalOCI11, "experimental-oci11", false,
 		"set to true to enable experimental OCI 1.1 behaviour (unrelated to bundle format)")
