@@ -37,7 +37,6 @@ import (
 
 var (
 	ro = &options.RootOptions{}
-
 )
 
 // tracingTransport injects the active trace context into outgoing HTTP requests
@@ -76,8 +75,8 @@ func normalizeCertificateFlags(_ *pflag.FlagSet, name string) pflag.NormalizedNa
 
 func New() *cobra.Command {
 	var (
-		out, stdout      *os.File
-		tracingShutdown  func(context.Context) error
+		out, stdout     *os.File
+		tracingShutdown func(context.Context) error
 	)
 
 	cmd := &cobra.Command{
@@ -122,6 +121,7 @@ func New() *cobra.Command {
 				// (to Fulcio, Rekor, TSA, etc.) propagate trace context.
 				// The tracingTransport injects the active span context into
 				// requests created without context (e.g. inside sigstore-go).
+				itracing.SetBaseTransport(http.DefaultTransport)
 				http.DefaultTransport = &tracingTransport{
 					base: otelhttp.NewTransport(http.DefaultTransport),
 				}

@@ -32,6 +32,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/google"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	alibabaacr "github.com/mozillazg/docker-credential-acr-helper/pkg/credhelper"
+	itracing "github.com/sigstore/cosign/v3/internal/tracing"
 	ociremote "github.com/sigstore/cosign/v3/pkg/oci/remote"
 	"github.com/spf13/cobra"
 )
@@ -154,9 +155,20 @@ func (o *RegistryOptions) GetRegistryClientOpts(ctx context.Context) []remote.Op
 
 	tlsConfig, err := o.getTLSConfig()
 	if err == nil {
-		tr := http.DefaultTransport.(*http.Transport).Clone()
-		tr.TLSClientConfig = tlsConfig
-		opts = append(opts, remote.WithTransport(tr))
+		// http.DefaultTransport may be wrapped by the tracing setup
+		// (cmd/cosign/cli/commands.go); use the recorded base transport
+		// instead of a type assertion, which would panic.
+		base := itracing.BaseTransport
+		if base == nil {
+			if t, ok := http.DefaultTransport.(*http.Transport); ok {
+				base = t
+			}
+		}
+		if base != nil {
+			tr := base.Clone()
+			tr.TLSClientConfig = tlsConfig
+			opts = append(opts, remote.WithTransport(tr))
+		}
 	}
 
 	// Reuse a remote.Pusher and a remote.Puller for all operations that use these opts.
