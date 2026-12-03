@@ -16,6 +16,7 @@
 package options
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -101,6 +102,28 @@ func TestResolveThresholds(t *testing.T) {
 			}
 			if o.TimestampThreshold != tc.wantTimestampThreshold {
 				t.Errorf("TimestampThreshold = %d, want %d", o.TimestampThreshold, tc.wantTimestampThreshold)
+			}
+		})
+	}
+}
+
+func TestResolveThresholdsRemovedEnv(t *testing.T) {
+	for _, name := range []string{
+		"COSIGN_INSECURE_IGNORE_TLOG",
+		"COSIGN_PRIVATE_INFRASTRUCTURE",
+		"COSIGN_USE_SIGNED_TIMESTAMPS",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, "true")
+			o := &CommonVerifyOptions{}
+			cmd := &cobra.Command{}
+			o.AddFlags(cmd)
+			if err := cmd.ParseFlags(nil); err != nil {
+				t.Fatal(err)
+			}
+			err := o.ResolveThresholds(cmd.Flags())
+			if err == nil || !strings.Contains(err.Error(), name) {
+				t.Fatalf("expected error naming %s, got %v", name, err)
 			}
 		})
 	}

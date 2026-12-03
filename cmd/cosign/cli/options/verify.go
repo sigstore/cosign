@@ -17,6 +17,7 @@ package options
 
 import (
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -75,8 +76,31 @@ func (o *CommonVerifyOptions) ResolveThresholds(flags *pflag.FlagSet) error {
 	if o.TimestampThreshold < 0 {
 		return fmt.Errorf("--timestamp-threshold must be at least 0")
 	}
+	if err := checkRemovedVerifyEnv(); err != nil {
+		return err
+	}
 	if !flags.Changed("timestamp-threshold") {
 		o.TimestampThreshold = 0
+	}
+	return nil
+}
+
+// removedVerifyEnv lists environment variables for verify flags removed in
+// v4, with the setting that replaces a true value. Viper only binds
+// variables for registered flags, so without this check a leftover
+// COSIGN_USE_SIGNED_TIMESTAMPS=true would silently stop requiring signed
+// timestamps.
+var removedVerifyEnv = []struct{ name, replacement string }{
+	{"COSIGN_INSECURE_IGNORE_TLOG", "COSIGN_REKOR_THRESHOLD=0"},
+	{"COSIGN_PRIVATE_INFRASTRUCTURE", "COSIGN_REKOR_THRESHOLD=0"},
+	{"COSIGN_USE_SIGNED_TIMESTAMPS", "COSIGN_TIMESTAMP_THRESHOLD=1"},
+}
+
+func checkRemovedVerifyEnv() error {
+	for _, v := range removedVerifyEnv {
+		if _, ok := os.LookupEnv(v.name); ok { //nolint:forbidigo // removed variables are not registered in pkg/cosign/env
+			return fmt.Errorf("%s is no longer supported: if it is true, set %s instead; otherwise unset it", v.name, v.replacement)
+		}
 	}
 	return nil
 }
