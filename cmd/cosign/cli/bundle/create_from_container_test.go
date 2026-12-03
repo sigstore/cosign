@@ -39,10 +39,10 @@ import (
 	protobundle "github.com/sigstore/protobuf-specs/gen/pb-go/bundle/v1"
 	"github.com/sigstore/sigstore/pkg/cryptoutils"
 
-	"github.com/sigstore/cosign/v3/pkg/cosign"
-	"github.com/sigstore/cosign/v3/pkg/oci/mutate"
-	ociremote "github.com/sigstore/cosign/v3/pkg/oci/remote"
-	"github.com/sigstore/cosign/v3/pkg/oci/static"
+	"github.com/sigstore/cosign/v4/pkg/cosign"
+	"github.com/sigstore/cosign/v4/pkg/oci/mutate"
+	ociremote "github.com/sigstore/cosign/v4/pkg/oci/remote"
+	"github.com/sigstore/cosign/v4/pkg/oci/static"
 )
 
 type legacyFixture struct {

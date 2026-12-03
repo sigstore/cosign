@@ -21,9 +21,9 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-containerregistry/pkg/v1/types"
-	bundle "github.com/sigstore/cosign/v3/pkg/cosign/bundle/types"
-	"github.com/sigstore/cosign/v3/pkg/oci"
-	"github.com/sigstore/cosign/v3/pkg/oci/static"
+	bundle "github.com/sigstore/cosign/v4/pkg/cosign/bundle/types"
+	"github.com/sigstore/cosign/v4/pkg/oci"
+	"github.com/sigstore/cosign/v4/pkg/oci/static"
 )
 
 var (

@@ -24,9 +24,9 @@ import (
 	"strings"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
-	payloadsize "github.com/sigstore/cosign/v3/internal/pkg/cosign/payload/size"
-	bundle "github.com/sigstore/cosign/v3/pkg/cosign/bundle/types"
-	"github.com/sigstore/cosign/v3/pkg/oci"
+	payloadsize "github.com/sigstore/cosign/v4/internal/pkg/cosign/payload/size"
+	bundle "github.com/sigstore/cosign/v4/pkg/cosign/bundle/types"
+	"github.com/sigstore/cosign/v4/pkg/oci"
 	"github.com/sigstore/sigstore/pkg/cryptoutils"
 )
 

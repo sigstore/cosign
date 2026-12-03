@@ -24,19 +24,19 @@ import (
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	intotov1 "github.com/in-toto/attestation/go/v1"
-	"github.com/sigstore/cosign/v3/cmd/cosign/cli/options"
-	"github.com/sigstore/cosign/v3/cmd/cosign/cli/signcommon"
-	"github.com/sigstore/cosign/v3/internal/ui"
-	"github.com/sigstore/cosign/v3/pkg/oci"
-	"github.com/sigstore/cosign/v3/pkg/oci/mutate"
-	ociremote "github.com/sigstore/cosign/v3/pkg/oci/remote"
-	"github.com/sigstore/cosign/v3/pkg/oci/walk"
-	"github.com/sigstore/cosign/v3/pkg/types"
+	"github.com/sigstore/cosign/v4/cmd/cosign/cli/options"
+	"github.com/sigstore/cosign/v4/cmd/cosign/cli/signcommon"
+	"github.com/sigstore/cosign/v4/internal/ui"
+	"github.com/sigstore/cosign/v4/pkg/oci"
+	"github.com/sigstore/cosign/v4/pkg/oci/mutate"
+	ociremote "github.com/sigstore/cosign/v4/pkg/oci/remote"
+	"github.com/sigstore/cosign/v4/pkg/oci/walk"
+	"github.com/sigstore/cosign/v4/pkg/types"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/structpb"
 
 	// Loads OIDC providers
-	_ "github.com/sigstore/cosign/v3/pkg/providers/all"
+	_ "github.com/sigstore/cosign/v4/pkg/providers/all"
 )
 
 // nolint

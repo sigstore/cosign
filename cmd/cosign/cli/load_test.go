@@ -22,7 +22,7 @@ import (
 	"testing"
 
 	"github.com/google/go-containerregistry/pkg/registry"
-	"github.com/sigstore/cosign/v3/cmd/cosign/cli/options"
+	"github.com/sigstore/cosign/v4/cmd/cosign/cli/options"
 )
 
 // TestLoadCmdAllowHTTPRegistry verifies that LoadCmd respects the

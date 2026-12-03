@@ -24,10 +24,10 @@ import (
 	"os"
 	"strings"
 
-	"github.com/sigstore/cosign/v3/cmd/cosign/cli/options"
-	"github.com/sigstore/cosign/v3/internal/ui"
-	"github.com/sigstore/cosign/v3/pkg/blob"
-	"github.com/sigstore/cosign/v3/pkg/cosign"
+	"github.com/sigstore/cosign/v4/cmd/cosign/cli/options"
+	"github.com/sigstore/cosign/v4/internal/ui"
+	"github.com/sigstore/cosign/v4/pkg/blob"
+	"github.com/sigstore/cosign/v4/pkg/cosign"
 	sgbundle "github.com/sigstore/sigstore-go/pkg/bundle"
 	sgverify "github.com/sigstore/sigstore-go/pkg/verify"
 )

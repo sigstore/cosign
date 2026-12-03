@@ -28,7 +28,7 @@ import (
 	"github.com/sigstore/rekor/pkg/tle"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	"github.com/sigstore/cosign/v3/internal/ui"
+	"github.com/sigstore/cosign/v4/internal/ui"
 )
 
 type UpgradeCmd struct {

@@ -20,11 +20,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/sigstore/cosign/v3/cmd/cosign/cli/generate"
-	"github.com/sigstore/cosign/v3/cmd/cosign/cli/options"
-	"github.com/sigstore/cosign/v3/cmd/cosign/cli/sign"
-	"github.com/sigstore/cosign/v3/cmd/cosign/cli/signcommon"
-	"github.com/sigstore/cosign/v3/pkg/cosign"
+	"github.com/sigstore/cosign/v4/cmd/cosign/cli/generate"
+	"github.com/sigstore/cosign/v4/cmd/cosign/cli/options"
+	"github.com/sigstore/cosign/v4/cmd/cosign/cli/sign"
+	"github.com/sigstore/cosign/v4/cmd/cosign/cli/signcommon"
+	"github.com/sigstore/cosign/v4/pkg/cosign"
 	"github.com/spf13/cobra"
 )
 

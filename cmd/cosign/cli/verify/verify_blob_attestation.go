@@ -23,11 +23,11 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/sigstore/cosign/v3/cmd/cosign/cli/options"
-	"github.com/sigstore/cosign/v3/internal/ui"
-	"github.com/sigstore/cosign/v3/pkg/cosign"
-	"github.com/sigstore/cosign/v3/pkg/oci/static"
-	"github.com/sigstore/cosign/v3/pkg/policy"
+	"github.com/sigstore/cosign/v4/cmd/cosign/cli/options"
+	"github.com/sigstore/cosign/v4/internal/ui"
+	"github.com/sigstore/cosign/v4/pkg/cosign"
+	"github.com/sigstore/cosign/v4/pkg/oci/static"
+	"github.com/sigstore/cosign/v4/pkg/policy"
 	sgbundle "github.com/sigstore/sigstore-go/pkg/bundle"
 	sgverify "github.com/sigstore/sigstore-go/pkg/verify"
 )

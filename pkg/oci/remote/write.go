@@ -30,10 +30,10 @@ import (
 	goremote "github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/static"
 	"github.com/google/go-containerregistry/pkg/v1/types"
-	ociexperimental "github.com/sigstore/cosign/v3/internal/pkg/oci/remote"
-	bundle "github.com/sigstore/cosign/v3/pkg/cosign/bundle/types"
-	"github.com/sigstore/cosign/v3/pkg/oci"
-	ctypes "github.com/sigstore/cosign/v3/pkg/types"
+	ociexperimental "github.com/sigstore/cosign/v4/internal/pkg/oci/remote"
+	bundle "github.com/sigstore/cosign/v4/pkg/cosign/bundle/types"
+	"github.com/sigstore/cosign/v4/pkg/oci"
+	ctypes "github.com/sigstore/cosign/v4/pkg/types"
 	sgbundle "github.com/sigstore/sigstore-go/pkg/bundle"
 )
 

@@ -22,8 +22,8 @@ import (
 	"strings"
 	"testing"
 
-	payloadsize "github.com/sigstore/cosign/v3/internal/pkg/cosign/payload/size"
-	"github.com/sigstore/cosign/v3/pkg/cosign/env"
+	payloadsize "github.com/sigstore/cosign/v4/internal/pkg/cosign/payload/size"
+	"github.com/sigstore/cosign/v4/pkg/cosign/env"
 )
 
 func TestReadCappedWithinLimit(t *testing.T) {

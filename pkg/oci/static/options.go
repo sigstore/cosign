@@ -19,8 +19,8 @@ import (
 	"encoding/json"
 
 	"github.com/google/go-containerregistry/pkg/v1/types"
-	bundle "github.com/sigstore/cosign/v3/pkg/cosign/bundle/types"
-	ctypes "github.com/sigstore/cosign/v3/pkg/types"
+	bundle "github.com/sigstore/cosign/v4/pkg/cosign/bundle/types"
+	ctypes "github.com/sigstore/cosign/v4/pkg/types"
 )
 
 // Option is a functional option for customizing static signatures.

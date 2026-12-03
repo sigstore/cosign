@@ -19,8 +19,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/sigstore/cosign/v3/cmd/cosign/errors"
-	pkgError "github.com/sigstore/cosign/v3/pkg/cosign"
+	"github.com/sigstore/cosign/v4/cmd/cosign/errors"
+	pkgError "github.com/sigstore/cosign/v4/pkg/cosign"
 )
 
 func TestDefaultExitCodeReturnIfErrorTypeToExitCodeMappingDoesNotExist(t *testing.T) {

@@ -14,7 +14,7 @@
 
 package bundle
 
-import "github.com/sigstore/cosign/v3/pkg/cosign/bundle/types"
+import "github.com/sigstore/cosign/v4/pkg/cosign/bundle/types"
 
 // The bundle metadata types live in the dependency-free types package so
 // that pkg/oci can use them without importing the signing code in this

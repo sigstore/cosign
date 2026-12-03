@@ -23,7 +23,7 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/partial"
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
-	"github.com/sigstore/cosign/v3/pkg/oci"
+	"github.com/sigstore/cosign/v4/pkg/oci"
 )
 
 var ErrImageNotFound = errors.New("image not found in registry")

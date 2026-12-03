@@ -23,10 +23,10 @@ import (
 	"os"
 
 	"github.com/google/go-containerregistry/pkg/name"
-	"github.com/sigstore/cosign/v3/cmd/cosign/cli/options"
-	"github.com/sigstore/cosign/v3/pkg/oci"
-	"github.com/sigstore/cosign/v3/pkg/oci/platform"
-	ociremote "github.com/sigstore/cosign/v3/pkg/oci/remote"
+	"github.com/sigstore/cosign/v4/cmd/cosign/cli/options"
+	"github.com/sigstore/cosign/v4/pkg/oci"
+	"github.com/sigstore/cosign/v4/pkg/oci/platform"
+	ociremote "github.com/sigstore/cosign/v4/pkg/oci/remote"
 )
 
 func SBOMCmd(

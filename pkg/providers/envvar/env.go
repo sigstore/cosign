@@ -18,8 +18,8 @@ package envvar
 import (
 	"context"
 
-	"github.com/sigstore/cosign/v3/pkg/cosign/env"
-	"github.com/sigstore/cosign/v3/pkg/providers"
+	"github.com/sigstore/cosign/v4/pkg/cosign/env"
+	"github.com/sigstore/cosign/v4/pkg/providers"
 )
 
 func init() {

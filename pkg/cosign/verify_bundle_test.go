@@ -31,7 +31,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sigstore/cosign/v3/internal/test"
+	"github.com/sigstore/cosign/v4/internal/test"
 	protobundle "github.com/sigstore/protobuf-specs/gen/pb-go/bundle/v1"
 	protocommon "github.com/sigstore/protobuf-specs/gen/pb-go/common/v1"
 	v1 "github.com/sigstore/protobuf-specs/gen/pb-go/rekor/v1"

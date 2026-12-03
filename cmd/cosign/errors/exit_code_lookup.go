@@ -18,7 +18,7 @@ package errors
 import (
 	"errors"
 
-	cosignError "github.com/sigstore/cosign/v3/pkg/cosign"
+	cosignError "github.com/sigstore/cosign/v4/pkg/cosign"
 )
 
 func LookupExitCodeForError(err interface{ error }) int {

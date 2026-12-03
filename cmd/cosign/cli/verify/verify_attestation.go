@@ -24,14 +24,14 @@ import (
 	"strings"
 
 	"github.com/google/go-containerregistry/pkg/name"
-	"github.com/sigstore/cosign/v3/cmd/cosign/cli/options"
-	"github.com/sigstore/cosign/v3/internal/ui"
-	"github.com/sigstore/cosign/v3/pkg/cosign"
-	"github.com/sigstore/cosign/v3/pkg/cosign/cue"
-	"github.com/sigstore/cosign/v3/pkg/cosign/rego"
-	"github.com/sigstore/cosign/v3/pkg/oci"
-	ociremote "github.com/sigstore/cosign/v3/pkg/oci/remote"
-	"github.com/sigstore/cosign/v3/pkg/policy"
+	"github.com/sigstore/cosign/v4/cmd/cosign/cli/options"
+	"github.com/sigstore/cosign/v4/internal/ui"
+	"github.com/sigstore/cosign/v4/pkg/cosign"
+	"github.com/sigstore/cosign/v4/pkg/cosign/cue"
+	"github.com/sigstore/cosign/v4/pkg/cosign/rego"
+	"github.com/sigstore/cosign/v4/pkg/oci"
+	ociremote "github.com/sigstore/cosign/v4/pkg/oci/remote"
+	"github.com/sigstore/cosign/v4/pkg/policy"
 	sgbundle "github.com/sigstore/sigstore-go/pkg/bundle"
 )
 

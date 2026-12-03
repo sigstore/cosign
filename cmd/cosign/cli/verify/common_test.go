@@ -18,8 +18,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sigstore/cosign/v3/pkg/cosign"
-	"github.com/sigstore/cosign/v3/pkg/cosign/env"
+	"github.com/sigstore/cosign/v4/pkg/cosign"
+	"github.com/sigstore/cosign/v4/pkg/cosign/env"
 )
 
 func TestSetTrustedMaterialNewBundleTUFError(t *testing.T) {

@@ -23,7 +23,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/empty"
 	"github.com/google/go-containerregistry/pkg/v1/layout"
 	"github.com/google/go-containerregistry/pkg/v1/partial"
-	"github.com/sigstore/cosign/v3/pkg/oci"
+	"github.com/sigstore/cosign/v4/pkg/oci"
 )
 
 // WriteSignedImage writes the image and all related signatures, attestations and attachments
