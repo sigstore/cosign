@@ -25,6 +25,7 @@ import (
 	"github.com/sigstore/cosign/v3/pkg/cosign/pkcs11key"
 	"github.com/sigstore/cosign/v3/pkg/oci"
 	csignature "github.com/sigstore/cosign/v3/pkg/signature"
+	sgbundle "github.com/sigstore/sigstore-go/pkg/bundle"
 	"github.com/sigstore/sigstore-go/pkg/root"
 	"github.com/sigstore/sigstore/pkg/cryptoutils"
 	"github.com/sigstore/sigstore/pkg/signature"
@@ -235,4 +236,46 @@ func PrintVerification(ctx context.Context, verified []oci.Signature, output str
 // a Fulcio certificate either via a key or security key.
 func verifyOfflineWithKey(keyRef string, sk bool, co *cosign.CheckOpts) bool {
 	return (keyRef != "" || sk) && co.IgnoreTlog && !co.UseSignedTimestamps && co.TimestampThreshold <= 0
+}
+
+// loadBundleFromPath loads a Sigstore bundle from path, as
+// sgbundle.LoadJSONFromPath does. If the file is a legacy cosign bundle
+// (only base64Signature, cert and rekorBundle), it says so in front of the
+// parsing error.
+func loadBundleFromPath(path string, opts ...sgbundle.Option) (*sgbundle.Bundle, error) {
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var b sgbundle.Bundle
+	for _, opt := range opts {
+		opt(&b)
+	}
+	if err := b.UnmarshalJSON(contents); err != nil {
+		if isLegacyBundle(contents) {
+			return nil, fmt.Errorf("%s is a legacy cosign bundle; cosign v4 verifies only Sigstore bundles "+
+				"(legacy bundles were last supported in cosign v3): %w", path, err)
+		}
+		return nil, err
+	}
+	return &b, nil
+}
+
+// isLegacyBundle reports whether contents is a cosign.LocalSignedPayload: a
+// JSON object with a non-empty base64Signature, no other fields than
+// base64Signature, cert and rekorBundle, and each field of the right type.
+func isLegacyBundle(contents []byte) bool {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(contents, &fields); err != nil {
+		return false
+	}
+	for k := range fields {
+		switch k {
+		case "base64Signature", "cert", "rekorBundle":
+		default:
+			return false
+		}
+	}
+	var legacy cosign.LocalSignedPayload
+	return json.Unmarshal(contents, &legacy) == nil && legacy.Base64Signature != ""
 }
