@@ -1880,3 +1880,28 @@ func writeTrustedRootFile(t *testing.T, td, contents string) string { //nolint: 
 	}
 	return path
 }
+
+// A TimestampThreshold set without UseSignedTimestamps must enable the same
+// RFC3161 checks for Go callers as the CLI flag does.
+func TestVerifyBlobTimestampThresholdEnablesTimestamps(t *testing.T) {
+	td := t.TempDir()
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubPEM, err := cryptoutils.MarshalPublicKeyToPEM(&priv.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := VerifyBlobCmd{
+		KeyOpts:            options.KeyOpts{KeyRef: writeBlobFile(t, td, string(pubPEM), "key.pub")},
+		CARoots:            filepath.Join(td, "unused-roots.pem"),
+		IgnoreTlog:         true,
+		TimestampThreshold: 1,
+	}
+	err = cmd.Exec(context.Background(), writeBlobFile(t, td, "blob", "blob.txt"))
+	want := "you must also specify --rfc3161-timestamp-path"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("expected error containing %q, got: %v", want, err)
+	}
+}

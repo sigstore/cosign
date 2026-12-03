@@ -76,6 +76,8 @@ type VerifyCommand struct {
 	TSACertChainPath             string
 	UseSignedTimestamps          bool
 	IgnoreTlog                   bool
+	RekorThreshold               int
+	TimestampThreshold           int
 	MaxWorkers                   int
 	ExperimentalOCI11            bool
 	NewBundleFormat              bool
@@ -143,9 +145,11 @@ func (c *VerifyCommand) Exec(ctx context.Context, images []string) (err error) {
 		Identities:                   identities,
 		Offline:                      c.Offline,
 		IgnoreTlog:                   c.IgnoreTlog,
+		RekorThreshold:               c.RekorThreshold,
+		TimestampThreshold:           c.TimestampThreshold,
 		MaxWorkers:                   c.MaxWorkers,
 		ExperimentalOCI11:            c.ExperimentalOCI11,
-		UseSignedTimestamps:          c.TSACertChainPath != "" || c.UseSignedTimestamps,
+		UseSignedTimestamps:          c.TSACertChainPath != "" || c.UseSignedTimestamps || c.TimestampThreshold > 0,
 		NewBundleFormat:              c.NewBundleFormat || c.CommonVerifyOptions.NewBundleFormat,
 		AllowCertificateChain:        c.AllowCertificateChain,
 	}

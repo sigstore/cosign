@@ -80,8 +80,8 @@ against the transparency log.`,
 		Args:             cobra.MinimumNArgs(1),
 		PersistentPreRun: options.BindViper,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if o.CommonVerifyOptions.PrivateInfrastructure {
-				o.CommonVerifyOptions.IgnoreTlog = true
+			if err := o.CommonVerifyOptions.ResolveThresholds(cmd.Flags()); err != nil {
+				return err
 			}
 
 			annotations, err := o.AnnotationsMap()
@@ -124,6 +124,8 @@ against the transparency log.`,
 				Offline:                      o.CommonVerifyOptions.Offline,
 				TSACertChainPath:             o.CommonVerifyOptions.TSACertChainPath,
 				IgnoreTlog:                   o.CommonVerifyOptions.IgnoreTlog,
+				RekorThreshold:               o.CommonVerifyOptions.RekorThreshold,
+				TimestampThreshold:           o.CommonVerifyOptions.TimestampThreshold,
 				MaxWorkers:                   o.CommonVerifyOptions.MaxWorkers,
 				ExperimentalOCI11:            o.CommonVerifyOptions.ExperimentalOCI11,
 				UseSignedTimestamps:          o.CommonVerifyOptions.UseSignedTimestamps,
@@ -202,8 +204,8 @@ against the transparency log.`,
 		Args:             cobra.MinimumNArgs(1),
 		PersistentPreRun: options.BindViper,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if o.CommonVerifyOptions.PrivateInfrastructure {
-				o.CommonVerifyOptions.IgnoreTlog = true
+			if err := o.CommonVerifyOptions.ResolveThresholds(cmd.Flags()); err != nil {
+				return err
 			}
 
 			hashAlgorithm, err := o.SignatureDigest.HashAlgorithm()
@@ -239,6 +241,8 @@ against the transparency log.`,
 				Offline:                      o.CommonVerifyOptions.Offline,
 				TSACertChainPath:             o.CommonVerifyOptions.TSACertChainPath,
 				IgnoreTlog:                   o.CommonVerifyOptions.IgnoreTlog,
+				RekorThreshold:               o.CommonVerifyOptions.RekorThreshold,
+				TimestampThreshold:           o.CommonVerifyOptions.TimestampThreshold,
 				MaxWorkers:                   o.CommonVerifyOptions.MaxWorkers,
 				HashAlgorithm:                hashAlgorithm,
 				UseSignedTimestamps:          o.CommonVerifyOptions.UseSignedTimestamps,
@@ -309,8 +313,8 @@ The blob may be specified as a path to a file or - for stdin.`,
 		Args:             cobra.ExactArgs(1),
 		PersistentPreRun: options.BindViper,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if o.CommonVerifyOptions.PrivateInfrastructure {
-				o.CommonVerifyOptions.IgnoreTlog = true
+			if err := o.CommonVerifyOptions.ResolveThresholds(cmd.Flags()); err != nil {
+				return err
 			}
 
 			hashAlgorithm, err := o.SignatureDigest.HashAlgorithm()
@@ -345,6 +349,8 @@ The blob may be specified as a path to a file or - for stdin.`,
 				SCTRef:                       o.CertVerify.SCT,
 				Offline:                      o.CommonVerifyOptions.Offline,
 				IgnoreTlog:                   o.CommonVerifyOptions.IgnoreTlog,
+				RekorThreshold:               o.CommonVerifyOptions.RekorThreshold,
+				TimestampThreshold:           o.CommonVerifyOptions.TimestampThreshold,
 				UseSignedTimestamps:          o.CommonVerifyOptions.UseSignedTimestamps,
 				TrustedRootPath:              o.CommonVerifyOptions.TrustedRootPath,
 				HashAlgorithm:                hashAlgorithm,
@@ -402,8 +408,8 @@ The blob may be specified as a path to a file.`,
 		Args:             cobra.MaximumNArgs(1),
 		PersistentPreRun: options.BindViper,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if o.CommonVerifyOptions.PrivateInfrastructure {
-				o.CommonVerifyOptions.IgnoreTlog = true
+			if err := o.CommonVerifyOptions.ResolveThresholds(cmd.Flags()); err != nil {
+				return err
 			}
 
 			hashAlgorithm, err := o.SignatureDigest.HashAlgorithm()
@@ -440,6 +446,8 @@ The blob may be specified as a path to a file.`,
 				SCTRef:                       o.CertVerify.SCT,
 				Offline:                      o.CommonVerifyOptions.Offline,
 				IgnoreTlog:                   o.CommonVerifyOptions.IgnoreTlog,
+				RekorThreshold:               o.CommonVerifyOptions.RekorThreshold,
+				TimestampThreshold:           o.CommonVerifyOptions.TimestampThreshold,
 				UseSignedTimestamps:          o.CommonVerifyOptions.UseSignedTimestamps,
 				TrustedRootPath:              o.CommonVerifyOptions.TrustedRootPath,
 				Digest:                       o.Digest,

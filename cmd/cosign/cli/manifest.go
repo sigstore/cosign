@@ -74,6 +74,9 @@ against the transparency log.`,
 		Args:             cobra.ExactArgs(1),
 		PersistentPreRun: options.BindViper,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := o.CommonVerifyOptions.ResolveThresholds(cmd.Flags()); err != nil {
+				return err
+			}
 			annotations, err := o.AnnotationsMap()
 			if err != nil {
 				return err
@@ -104,6 +107,9 @@ against the transparency log.`,
 					Offline:                      o.CommonVerifyOptions.Offline,
 					TSACertChainPath:             o.CommonVerifyOptions.TSACertChainPath,
 					IgnoreTlog:                   o.CommonVerifyOptions.IgnoreTlog,
+					RekorThreshold:               o.CommonVerifyOptions.RekorThreshold,
+					UseSignedTimestamps:          o.CommonVerifyOptions.UseSignedTimestamps,
+					TimestampThreshold:           o.CommonVerifyOptions.TimestampThreshold,
 					MaxWorkers:                   o.CommonVerifyOptions.MaxWorkers,
 				},
 			}
