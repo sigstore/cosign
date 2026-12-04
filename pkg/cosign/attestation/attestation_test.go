@@ -243,6 +243,101 @@ func TestGenerateStatement(t *testing.T) {
 	}
 }
 
+func TestGenerateStatementMissingRequiredFields(t *testing.T) {
+	opts := GenerateOpts{
+		Digest: "abcdef123456",
+		Repo:   "test-repo",
+	}
+	statement := `{"_type":"https://in-toto.io/Statement/v0.1","predicateType":"https://slsa.dev/provenance/v0.2","subject":[{"name":"test-repo","digest":{"sha256":"abcdef123456"}}],"predicate":{"builder":{"id":"2"},"buildType":"test"}}`
+
+	tests := []struct {
+		name      string
+		predType  string
+		predicate string
+		wantErr   string
+	}{{
+		name:      "slsaprovenance empty",
+		predType:  "slsaprovenance",
+		predicate: `{}`,
+		wantErr:   "required field builder missing",
+	}, {
+		name:      "slsaprovenance without buildType",
+		predType:  "slsaprovenance",
+		predicate: `{"builder":{"id":"2"}}`,
+		wantErr:   "required field buildType missing",
+	}, {
+		name:      "slsaprovenance full statement",
+		predType:  "slsaprovenance",
+		predicate: statement,
+		wantErr:   "required field builder missing",
+	}, {
+		name:      "slsaprovenance02 empty",
+		predType:  "slsaprovenance02",
+		predicate: `{}`,
+		wantErr:   "required field builder missing",
+	}, {
+		name:      "slsaprovenance1 empty",
+		predType:  "slsaprovenance1",
+		predicate: `{}`,
+		wantErr:   "required field buildDefinition missing",
+	}, {
+		name:      "slsaprovenance1 without runDetails",
+		predType:  "slsaprovenance1",
+		predicate: `{"buildDefinition":{"buildType":"test"}}`,
+		wantErr:   "required field runDetails missing",
+	}, {
+		name:      "slsaprovenance1 full statement",
+		predType:  "slsaprovenance1",
+		predicate: statement,
+		wantErr:   "required field buildDefinition missing",
+	}, {
+		name:      "slsaprovenance null values",
+		predType:  "slsaprovenance",
+		predicate: `{"builder":null,"buildType":null}`,
+		wantErr:   "required field builder.id missing",
+	}, {
+		name:      "slsaprovenance empty builder",
+		predType:  "slsaprovenance",
+		predicate: `{"builder":{},"buildType":"test"}`,
+		wantErr:   "required field builder.id missing",
+	}, {
+		name:      "slsaprovenance empty buildType",
+		predType:  "slsaprovenance",
+		predicate: `{"builder":{"id":"2"},"buildType":""}`,
+		wantErr:   "required field buildType missing",
+	}, {
+		name:      "slsaprovenance1 null values",
+		predType:  "slsaprovenance1",
+		predicate: `{"buildDefinition":null,"runDetails":null}`,
+		wantErr:   "required field buildDefinition.buildType missing",
+	}, {
+		name:      "slsaprovenance1 empty buildDefinition",
+		predType:  "slsaprovenance1",
+		predicate: `{"buildDefinition":{},"runDetails":{"builder":{"id":"2"}}}`,
+		wantErr:   "required field buildDefinition.buildType missing",
+	}, {
+		name:      "slsaprovenance1 empty runDetails",
+		predType:  "slsaprovenance1",
+		predicate: `{"buildDefinition":{"buildType":"test"},"runDetails":{}}`,
+		wantErr:   "required field runDetails.builder.id missing",
+	}}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			opts.Type = tt.predType
+			opts.Predicate = strings.NewReader(tt.predicate)
+
+			_, err := GenerateStatement(opts)
+			if err == nil {
+				t.Fatal("expected an error, got none")
+			}
+			if !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("wanted %q, got: %v", tt.wantErr, err)
+			}
+		})
+	}
+}
+
 func normalizeJSON(t *testing.T, data []byte) map[string]any {
 	t.Helper()
 	var v map[string]any
