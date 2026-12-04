@@ -23,8 +23,8 @@ import (
 
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
-	"github.com/sigstore/cosign/v3/cmd/cosign/cli/options"
-	ociremote "github.com/sigstore/cosign/v3/pkg/oci/remote"
+	"github.com/sigstore/cosign/v4/cmd/cosign/cli/options"
+	ociremote "github.com/sigstore/cosign/v4/pkg/oci/remote"
 	"github.com/spf13/cobra"
 )
 

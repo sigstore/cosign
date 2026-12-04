@@ -57,8 +57,8 @@ import (
 	// Import the functions directly for testing.
 
 	"github.com/miekg/pkcs11"
-	. "github.com/sigstore/cosign/v3/cmd/cosign/cli/pkcs11cli"
-	"github.com/sigstore/cosign/v3/pkg/cosign/pkcs11key"
+	. "github.com/sigstore/cosign/v4/cmd/cosign/cli/pkcs11cli"
+	"github.com/sigstore/cosign/v4/pkg/cosign/pkcs11key"
 	"github.com/sigstore/sigstore/pkg/signature"
 	"github.com/sigstore/sigstore/pkg/signature/options"
 	"github.com/stretchr/testify/require"

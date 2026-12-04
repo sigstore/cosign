@@ -17,8 +17,8 @@ package mutate
 
 import (
 	"github.com/google/go-containerregistry/pkg/v1/types"
-	bundle "github.com/sigstore/cosign/v3/pkg/cosign/bundle/types"
-	"github.com/sigstore/cosign/v3/pkg/oci"
+	bundle "github.com/sigstore/cosign/v4/pkg/cosign/bundle/types"
+	"github.com/sigstore/cosign/v4/pkg/oci"
 )
 
 // DupeDetector scans a list of signatures looking for a duplicate.

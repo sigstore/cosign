@@ -30,8 +30,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sigstore/cosign/v3/cmd/cosign/cli/options"
-	sigs "github.com/sigstore/cosign/v3/pkg/signature"
+	"github.com/sigstore/cosign/v4/cmd/cosign/cli/options"
+	sigs "github.com/sigstore/cosign/v4/pkg/signature"
 	protobundle "github.com/sigstore/protobuf-specs/gen/pb-go/bundle/v1"
 	protocommon "github.com/sigstore/protobuf-specs/gen/pb-go/common/v1"
 	"github.com/sigstore/sigstore/pkg/cryptoutils"

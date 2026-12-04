@@ -15,7 +15,7 @@
 package options
 
 import (
-	"github.com/sigstore/cosign/v3/internal/useragent"
+	"github.com/sigstore/cosign/v4/internal/useragent"
 )
 
 // UserAgent returns the User-Agent string which `cosign` should send with HTTP requests.

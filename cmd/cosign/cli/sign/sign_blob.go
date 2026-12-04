@@ -26,12 +26,12 @@ import (
 
 	"net/http"
 
-	"github.com/sigstore/cosign/v3/cmd/cosign/cli/options"
-	"github.com/sigstore/cosign/v3/cmd/cosign/cli/signcommon"
-	internal "github.com/sigstore/cosign/v3/internal/pkg/cosign"
-	"github.com/sigstore/cosign/v3/internal/pkg/cosign/tsa/client"
-	"github.com/sigstore/cosign/v3/internal/ui"
-	cbundle "github.com/sigstore/cosign/v3/pkg/cosign/bundle"
+	"github.com/sigstore/cosign/v4/cmd/cosign/cli/options"
+	"github.com/sigstore/cosign/v4/cmd/cosign/cli/signcommon"
+	internal "github.com/sigstore/cosign/v4/internal/pkg/cosign"
+	"github.com/sigstore/cosign/v4/internal/pkg/cosign/tsa/client"
+	"github.com/sigstore/cosign/v4/internal/ui"
+	cbundle "github.com/sigstore/cosign/v4/pkg/cosign/bundle"
 	"github.com/sigstore/sigstore-go/pkg/sign"
 	"github.com/sigstore/sigstore/pkg/signature"
 )

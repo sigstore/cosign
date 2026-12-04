@@ -25,8 +25,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sigstore/cosign/v3/internal/ui"
-	"github.com/sigstore/cosign/v3/internal/useragent"
+	"github.com/sigstore/cosign/v4/internal/ui"
+	"github.com/sigstore/cosign/v4/internal/useragent"
 	protocommon "github.com/sigstore/protobuf-specs/gen/pb-go/common/v1"
 	"github.com/sigstore/sigstore-go/pkg/root"
 	"github.com/sigstore/sigstore-go/pkg/sign"

@@ -29,10 +29,10 @@ import (
 	"time"
 
 	intotov1 "github.com/in-toto/attestation/go/v1"
-	"github.com/sigstore/cosign/v3/cmd/cosign/cli/options"
-	"github.com/sigstore/cosign/v3/cmd/cosign/cli/signcommon"
-	"github.com/sigstore/cosign/v3/internal/ui"
-	"github.com/sigstore/cosign/v3/pkg/cosign/attestation"
+	"github.com/sigstore/cosign/v4/cmd/cosign/cli/options"
+	"github.com/sigstore/cosign/v4/cmd/cosign/cli/signcommon"
+	"github.com/sigstore/cosign/v4/internal/ui"
+	"github.com/sigstore/cosign/v4/pkg/cosign/attestation"
 	"github.com/sigstore/sigstore/pkg/signature"
 )
 

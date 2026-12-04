@@ -38,7 +38,7 @@ import (
 	"github.com/sigstore/sigstore/pkg/signature/dsse"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	"github.com/sigstore/cosign/v3/cmd/cosign/cli/options"
+	"github.com/sigstore/cosign/v4/cmd/cosign/cli/options"
 )
 
 const pubkey = `-----BEGIN PUBLIC KEY-----

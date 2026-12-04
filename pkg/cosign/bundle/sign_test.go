@@ -21,7 +21,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/sigstore/cosign/v3/internal/test"
+	"github.com/sigstore/cosign/v4/internal/test"
 	protocommon "github.com/sigstore/protobuf-specs/gen/pb-go/common/v1"
 	prototrustroot "github.com/sigstore/protobuf-specs/gen/pb-go/trustroot/v1"
 	"github.com/sigstore/sigstore-go/pkg/root"

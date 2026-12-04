@@ -24,9 +24,9 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
-	"github.com/sigstore/cosign/v3/cmd/cosign/cli/attach"
-	"github.com/sigstore/cosign/v3/cmd/cosign/cli/download"
-	"github.com/sigstore/cosign/v3/cmd/cosign/cli/options"
+	"github.com/sigstore/cosign/v4/cmd/cosign/cli/attach"
+	"github.com/sigstore/cosign/v4/cmd/cosign/cli/download"
+	"github.com/sigstore/cosign/v4/cmd/cosign/cli/options"
 )
 
 type bomArgType int

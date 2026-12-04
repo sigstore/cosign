@@ -1,4 +1,4 @@
-module github.com/sigstore/cosign/v3
+module github.com/sigstore/cosign/v4
 
 go 1.27.0
 

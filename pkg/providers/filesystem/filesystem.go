@@ -19,7 +19,7 @@ import (
 	"context"
 	"os"
 
-	"github.com/sigstore/cosign/v3/pkg/providers"
+	"github.com/sigstore/cosign/v4/pkg/providers"
 )
 
 func init() {

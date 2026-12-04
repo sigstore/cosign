@@ -25,10 +25,10 @@ import (
 	"github.com/google/go-cmp/cmp"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/random"
-	"github.com/sigstore/cosign/v3/pkg/oci"
-	"github.com/sigstore/cosign/v3/pkg/oci/mutate"
-	"github.com/sigstore/cosign/v3/pkg/oci/signed"
-	"github.com/sigstore/cosign/v3/pkg/oci/static"
+	"github.com/sigstore/cosign/v4/pkg/oci"
+	"github.com/sigstore/cosign/v4/pkg/oci/mutate"
+	"github.com/sigstore/cosign/v4/pkg/oci/signed"
+	"github.com/sigstore/cosign/v4/pkg/oci/static"
 )
 
 func TestReadWrite(t *testing.T) {

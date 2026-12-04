@@ -18,7 +18,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/sigstore/cosign/v3/pkg/cosign"
+	"github.com/sigstore/cosign/v4/pkg/cosign"
 	v1 "k8s.io/api/core/v1"
 )
 

@@ -18,8 +18,8 @@ package cli
 import (
 	"fmt"
 
-	"github.com/sigstore/cosign/v3/cmd/cosign/cli/dockerfile"
-	"github.com/sigstore/cosign/v3/cmd/cosign/cli/options"
+	"github.com/sigstore/cosign/v4/cmd/cosign/cli/dockerfile"
+	"github.com/sigstore/cosign/v4/cmd/cosign/cli/options"
 	"github.com/spf13/cobra"
 )
 

@@ -27,7 +27,7 @@ import (
 
 	"github.com/digitorus/timestamp"
 
-	"github.com/sigstore/cosign/v3/internal/useragent"
+	"github.com/sigstore/cosign/v4/internal/useragent"
 )
 
 // TimestampAuthorityClient should be implemented by clients that want to request timestamp responses

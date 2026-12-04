@@ -18,10 +18,10 @@ package cli
 import (
 	"fmt"
 
-	"github.com/sigstore/cosign/v3/cmd/cosign/cli/attest"
-	"github.com/sigstore/cosign/v3/cmd/cosign/cli/generate"
-	"github.com/sigstore/cosign/v3/cmd/cosign/cli/options"
-	"github.com/sigstore/cosign/v3/cmd/cosign/cli/signcommon"
+	"github.com/sigstore/cosign/v4/cmd/cosign/cli/attest"
+	"github.com/sigstore/cosign/v4/cmd/cosign/cli/generate"
+	"github.com/sigstore/cosign/v4/cmd/cosign/cli/options"
+	"github.com/sigstore/cosign/v4/cmd/cosign/cli/signcommon"
 	"github.com/spf13/cobra"
 )
 

@@ -17,7 +17,7 @@ package options
 import (
 	"errors"
 
-	"github.com/sigstore/cosign/v3/pkg/cosign"
+	"github.com/sigstore/cosign/v4/pkg/cosign"
 	"github.com/spf13/cobra"
 )
 

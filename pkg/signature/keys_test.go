@@ -27,8 +27,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/sigstore/cosign/v3/pkg/blob"
-	"github.com/sigstore/cosign/v3/pkg/cosign"
+	"github.com/sigstore/cosign/v4/pkg/blob"
+	"github.com/sigstore/cosign/v4/pkg/cosign"
 	"github.com/sigstore/sigstore/pkg/cryptoutils"
 	sigsignature "github.com/sigstore/sigstore/pkg/signature"
 	"github.com/sigstore/sigstore/pkg/signature/kms"

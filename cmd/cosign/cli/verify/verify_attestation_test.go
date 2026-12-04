@@ -20,7 +20,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sigstore/cosign/v3/cmd/cosign/cli/options"
+	"github.com/sigstore/cosign/v4/cmd/cosign/cli/options"
 )
 
 func TestVerifyAttestationMissingSubject(t *testing.T) {
