@@ -106,7 +106,7 @@ func makeSLSA02PredicateFile(t *testing.T, td string) string {
 }
 
 func makeSLSA1PredicateFile(t *testing.T, td string) string {
-	predicate := `{ "buildDefinition": {}, "runDetails": {} }`
+	predicate := `{ "buildDefinition": { "buildType": "x" }, "runDetails": { "builder": { "id": "2" } } }`
 	return writeFile(t, td, predicate, "predicate1.json")
 }
 
