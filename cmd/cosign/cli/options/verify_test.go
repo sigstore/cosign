@@ -19,6 +19,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sigstore/cosign/v4/pkg/cosign"
 	"github.com/spf13/cobra"
 )
 
@@ -124,6 +125,99 @@ func TestResolveThresholdsRemovedEnv(t *testing.T) {
 			err := o.ResolveThresholds(cmd.Flags())
 			if err == nil || !strings.Contains(err.Error(), name) {
 				t.Fatalf("expected error naming %s, got %v", name, err)
+			}
+		})
+	}
+}
+
+func TestCertVerifyOptionsIdentities(t *testing.T) {
+	tests := []struct {
+		name          string
+		opts          CertVerifyOptions
+		want          cosign.Identity
+		wantErrSubstr string
+	}{
+		{
+			name: "exact identity and exact issuer",
+			opts: CertVerifyOptions{
+				CertIdentity:   "trusted-builder@example.com",
+				CertOidcIssuer: "https://accounts.google.com",
+			},
+			want: cosign.Identity{
+				Subject: "trusted-builder@example.com",
+				Issuer:  "https://accounts.google.com",
+			},
+		},
+		{
+			name: "regexp identity and regexp issuer",
+			opts: CertVerifyOptions{
+				CertIdentityRegexp:   ".*@example\\.com$",
+				CertOidcIssuerRegexp: "^https://accounts\\.google\\.com$",
+			},
+			want: cosign.Identity{
+				SubjectRegExp: ".*@example\\.com$",
+				IssuerRegExp:  "^https://accounts\\.google\\.com$",
+			},
+		},
+		{
+			name: "exact identity and regexp issuer",
+			opts: CertVerifyOptions{
+				CertIdentity:         "trusted-builder@example.com",
+				CertOidcIssuerRegexp: "^https://accounts\\.google\\.com$",
+			},
+			want: cosign.Identity{
+				Subject:      "trusted-builder@example.com",
+				IssuerRegExp: "^https://accounts\\.google\\.com$",
+			},
+		},
+		{
+			name: "regexp identity and exact issuer",
+			opts: CertVerifyOptions{
+				CertIdentityRegexp: ".*@example\\.com$",
+				CertOidcIssuer:     "https://accounts.google.com",
+			},
+			want: cosign.Identity{
+				SubjectRegExp: ".*@example\\.com$",
+				Issuer:        "https://accounts.google.com",
+			},
+		},
+		{
+			name: "both exact and regexp issuer rejected",
+			opts: CertVerifyOptions{
+				CertIdentity:         "trusted-builder@example.com",
+				CertOidcIssuer:       "https://token.actions.githubusercontent.com",
+				CertOidcIssuerRegexp: ".*",
+			},
+			wantErrSubstr: "--certificate-oidc-issuer and --certificate-oidc-issuer-regexp",
+		},
+		{
+			name: "both exact and regexp identity rejected",
+			opts: CertVerifyOptions{
+				CertIdentity:       "trusted-builder@example.com",
+				CertIdentityRegexp: ".*",
+				CertOidcIssuer:     "https://accounts.google.com",
+			},
+			wantErrSubstr: "--certificate-identity and --certificate-identity-regexp",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := tt.opts.Identities()
+			if tt.wantErrSubstr != "" {
+				if err == nil {
+					t.Fatalf("expected error containing %q, got nil", tt.wantErrSubstr)
+				}
+				if !strings.Contains(err.Error(), tt.wantErrSubstr) {
+					t.Fatalf("unexpected error: got %q, want substring %q", err.Error(), tt.wantErrSubstr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if len(got) != 1 || got[0] != tt.want {
+				t.Fatalf("Identities() = %+v, want [%+v]", got, tt.want)
 			}
 		})
 	}

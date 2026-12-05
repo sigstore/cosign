@@ -311,42 +311,36 @@ func CheckCertificatePolicy(cert *x509.Certificate, co *CheckOpts) error {
 	// matches, call that good, otherwise, return an error.
 	if len(co.Identities) > 0 {
 		for _, identity := range co.Identities {
-			issuerMatches := false
-			switch {
-			// Check the issuer first
-			case identity.IssuerRegExp != "":
-				if regex, err := regexp.Compile(identity.IssuerRegExp); err != nil {
+			issuerMatches := true
+			if identity.Issuer != "" &&
+				identity.Issuer != oidcIssuer {
+				issuerMatches = false
+			}
+			if identity.IssuerRegExp != "" {
+				regex, err := regexp.Compile(identity.IssuerRegExp)
+				if err != nil {
 					return fmt.Errorf("malformed issuer in identity: %s : %w", identity.IssuerRegExp, err)
-				} else if regex.MatchString(oidcIssuer) {
-					issuerMatches = true
 				}
-			case identity.Issuer != "":
-				if identity.Issuer == oidcIssuer {
-					issuerMatches = true
+				if !regex.MatchString(oidcIssuer) {
+					issuerMatches = false
 				}
-			default:
-				// No issuer constraint on this identity, so checks out
-				issuerMatches = true
 			}
 
 			// Then the subject
-			subjectMatches := false
-			switch {
-			case identity.SubjectRegExp != "":
+			subjectMatches := true
+			if identity.SubjectRegExp != "" {
 				regex, err := regexp.Compile(identity.SubjectRegExp)
 				if err != nil {
 					return fmt.Errorf("malformed subject in identity: %s : %w", identity.SubjectRegExp, err)
 				}
-				if slices.ContainsFunc(sans, regex.MatchString) {
-					subjectMatches = true
+				if identity.Subject != "" {
+					subjectMatches = slices.Contains(sans, identity.Subject) &&
+						regex.MatchString(identity.Subject)
+				} else {
+					subjectMatches = slices.ContainsFunc(sans, regex.MatchString)
 				}
-			case identity.Subject != "":
-				if slices.Contains(sans, identity.Subject) {
-					subjectMatches = true
-				}
-			default:
-				// No subject constraint on this identity, so checks out
-				subjectMatches = true
+			} else if identity.Subject != "" {
+				subjectMatches = slices.Contains(sans, identity.Subject)
 			}
 			if subjectMatches && issuerMatches {
 				// If both issuer / subject match, return verified
