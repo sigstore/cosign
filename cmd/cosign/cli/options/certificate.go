@@ -87,8 +87,16 @@ func (o *CertVerifyOptions) Identities() ([]cosign.Identity, error) {
 	if o.CertIdentity == "" && o.CertIdentityRegexp == "" {
 		return nil, errors.New("--certificate-identity or --certificate-identity-regexp is required for verification in keyless mode")
 	}
+	if o.CertIdentity != "" &&
+		o.CertIdentityRegexp != "" {
+		return nil, errors.New("--certificate-identity and --certificate-identity-regexp are mutually exclusive")
+	}
 	if o.CertOidcIssuer == "" && o.CertOidcIssuerRegexp == "" {
 		return nil, errors.New("--certificate-oidc-issuer or --certificate-oidc-issuer-regexp is required for verification in keyless mode")
+	}
+	if o.CertOidcIssuer != "" &&
+		o.CertOidcIssuerRegexp != "" {
+		return nil, errors.New("--certificate-oidc-issuer and --certificate-oidc-issuer-regexp are mutually exclusive")
 	}
 	return []cosign.Identity{{IssuerRegExp: o.CertOidcIssuerRegexp, Issuer: o.CertOidcIssuer, SubjectRegExp: o.CertIdentityRegexp, Subject: o.CertIdentity}}, nil
 }
