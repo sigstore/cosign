@@ -49,7 +49,7 @@ require (
 	github.com/theupdateframework/go-tuf/v2 v2.6.0
 	github.com/transparency-dev/merkle v0.0.2
 	github.com/withfig/autocomplete-tools/integrations/cobra v1.2.1
-	gitlab.com/gitlab-org/api/client-go/v3 v3.57.0
+	gitlab.com/gitlab-org/api/client-go/v3 v3.60.0
 	golang.org/x/crypto v0.59.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sync v0.25.0
