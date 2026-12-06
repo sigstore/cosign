@@ -19,6 +19,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -29,6 +30,7 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 	in_toto_attest "github.com/in-toto/attestation/go/v1"
+	"github.com/sigstore/cosign/v4/cmd/cosign/cli/options"
 	"github.com/sigstore/cosign/v4/pkg/cosign/attestation"
 	"github.com/sigstore/cosign/v4/pkg/cosign/bundle"
 	"github.com/sigstore/cosign/v4/pkg/oci"
@@ -239,4 +241,159 @@ func getDirFiles(t *testing.T, dir string) []string {
 		ret = append(ret, file.Name())
 	}
 	return ret
+}
+
+func makeDSSEEnvelope(t *testing.T, rawStatement []byte) oci.Signature {
+	t.Helper()
+	env, err := json.Marshal(map[string]string{
+		"payloadType": "application/vnd.in-toto+json",
+		"payload":     base64.StdEncoding.EncodeToString(rawStatement),
+	})
+	if err != nil {
+		t.Fatalf("marshaling envelope: %v", err)
+	}
+	sig, err := static.NewSignature(env, "")
+	if err != nil {
+		t.Fatalf("creating signature: %v", err)
+	}
+	return sig
+}
+
+func TestAttestationToPayloadJSONAliasesPreserveFields(t *testing.T) {
+	requiredAliases := []string{
+		options.PredicateCustom,
+		options.PredicateSLSA,
+		options.PredicateSPDX,
+		options.PredicateSPDXJSON,
+		options.PredicateCycloneDX,
+		options.PredicateLink,
+		options.PredicateVuln,
+	}
+	for _, alias := range requiredAliases {
+		if _, ok := options.PredicateTypeMap[alias]; !ok {
+			t.Fatalf("expected alias %q in options.PredicateTypeMap", alias)
+		}
+	}
+
+	for alias, predicateURI := range options.PredicateTypeMap {
+		t.Run(alias, func(t *testing.T) {
+			stmtMap := map[string]any{
+				"_type": "https://in-toto.io/Statement/v1",
+				"subject": []map[string]any{
+					{
+						"name": "example-artifact",
+						"uri":  "pkg:generic/example-artifact@1.0.0",
+						"digest": map[string]string{
+							"sha256": "deadbeef",
+						},
+						"annotations": map[string]any{
+							"revoked": true,
+							"env":     "prod",
+						},
+					},
+				},
+				"predicateType": predicateURI,
+				"predicate": map[string]any{
+					"extraPolicyField": "deny-me",
+					"nested": map[string]any{
+						"enforced": true,
+					},
+				},
+			}
+			stmtBytes, err := json.Marshal(stmtMap)
+			if err != nil {
+				t.Fatalf("marshaling statement: %v", err)
+			}
+			sig := makeDSSEEnvelope(t, stmtBytes)
+
+			aliasPayload, gotAliasType, err := AttestationToPayloadJSON(context.Background(), alias, sig)
+			if err != nil {
+				t.Fatalf("AttestationToPayloadJSON(%q) unexpected error: %v", alias, err)
+			}
+			checkPredicateType(t, predicateURI, gotAliasType)
+
+			uriPayload, gotURIType, err := AttestationToPayloadJSON(context.Background(), predicateURI, sig)
+			if err != nil {
+				t.Fatalf("AttestationToPayloadJSON(%q) unexpected error: %v", predicateURI, err)
+			}
+			checkPredicateType(t, predicateURI, gotURIType)
+
+			if !bytes.Equal(aliasPayload, uriPayload) {
+				t.Fatalf("payload mismatch between alias %q and URI %q:\nalias: %s\nuri:   %s",
+					alias, predicateURI, aliasPayload, uriPayload)
+			}
+
+			var parsedStmt in_toto_attest.Statement
+			if err := protojson.Unmarshal(aliasPayload, &parsedStmt); err != nil {
+				t.Fatalf("protojson.Unmarshal failed for alias %q: %v", alias, err)
+			}
+			if parsedStmt.Type != "https://in-toto.io/Statement/v1" {
+				t.Errorf("expected _type to be preserved, got %q", parsedStmt.Type)
+			}
+
+			var got map[string]any
+			if err := json.Unmarshal(aliasPayload, &got); err != nil {
+				t.Fatalf("json.Unmarshal failed: %v", err)
+			}
+			if got["_type"] != "https://in-toto.io/Statement/v1" {
+				t.Errorf("expected _type in JSON, got %v", got["_type"])
+			}
+
+			subjects, ok := got["subject"].([]any)
+			if !ok || len(subjects) != 1 {
+				t.Fatalf("expected 1 subject, got %v", got["subject"])
+			}
+			subj, ok := subjects[0].(map[string]any)
+			if !ok {
+				t.Fatalf("expected subject map, got %T", subjects[0])
+			}
+			if subj["uri"] != "pkg:generic/example-artifact@1.0.0" {
+				t.Errorf("expected subject.uri preserved, got %v", subj["uri"])
+			}
+			annotations, ok := subj["annotations"].(map[string]any)
+			if !ok {
+				t.Fatalf("expected subject.annotations preserved, got %v", subj["annotations"])
+			}
+			if annotations["revoked"] != true || annotations["env"] != "prod" {
+				t.Errorf("unexpected subject.annotations: %v", annotations)
+			}
+
+			predicate, ok := got["predicate"].(map[string]any)
+			if !ok {
+				t.Fatalf("expected predicate map, got %v", got["predicate"])
+			}
+			if predicate["extraPolicyField"] != "deny-me" {
+				t.Errorf("expected predicate.extraPolicyField preserved, got %v", predicate["extraPolicyField"])
+			}
+			nested, ok := predicate["nested"].(map[string]any)
+			if !ok || nested["enforced"] != true {
+				t.Errorf("expected predicate.nested.enforced preserved, got %v", predicate["nested"])
+			}
+		})
+	}
+}
+
+func TestAttestationToPayloadJSONBoundaryAndMismatch(t *testing.T) {
+	validStmt := []byte(`{` +
+		`"_type":"https://in-toto.io/Statement/v1",` +
+		`"predicateType":"https://cosign.sigstore.dev/attestation/vuln/v1",` +
+		`"predicate":{"scanner":"mock"}` +
+		`}`)
+	validSig := makeDSSEEnvelope(t, validStmt)
+
+	_, _, err := AttestationToPayloadJSON(context.Background(), "", validSig)
+	checkFailure(t, "missing predicate type", err)
+
+	badStmtSig := makeDSSEEnvelope(t, []byte(`{"unknownTopLevelField":true}`))
+	_, _, err = AttestationToPayloadJSON(context.Background(), options.PredicateVuln, badStmtSig)
+	checkFailure(t, "unmarshal in-toto statement", err)
+
+	payload, gotType, err := AttestationToPayloadJSON(context.Background(), options.PredicateLink, validSig)
+	if err != nil {
+		t.Fatalf("expected nil error on predicate mismatch, got: %v", err)
+	}
+	if len(payload) != 0 {
+		t.Fatalf("expected empty payload on predicate mismatch, got: %s", payload)
+	}
+	checkPredicateType(t, attestation.CosignVulnProvenanceV01, gotType)
 }

@@ -22,7 +22,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/in-toto/in-toto-golang/in_toto"
 	"github.com/sigstore/cosign/v4/cmd/cosign/cli/options"
 	"github.com/sigstore/cosign/v4/pkg/cosign/attestation"
 	"github.com/sigstore/cosign/v4/pkg/oci"
@@ -100,67 +99,9 @@ func AttestationToPayloadJSON(_ context.Context, predicateType string, verifiedA
 		return nil, statement.PredicateType, nil
 	}
 
-	// NB: In many (all?) of these cases, we could just return the
-	// 'json.Marshal', but we check for errors here to decorate them
-	// with more meaningful error message.
-	var payload []byte
-	switch predicateType {
-	case options.PredicateCustom:
-		payload, err = statement.MarshalJSON()
-		if err != nil {
-			return nil, statement.PredicateType, fmt.Errorf("generating CosignStatement: %w", err)
-		}
-	case options.PredicateLink:
-		var linkStatement in_toto.LinkStatement
-		if err := json.Unmarshal(decodedPayload, &linkStatement); err != nil {
-			return nil, statement.PredicateType, fmt.Errorf("unmarshaling LinkStatement: %w", err)
-		}
-		payload, err = json.Marshal(linkStatement)
-		if err != nil {
-			return nil, statement.PredicateType, fmt.Errorf("marshaling LinkStatement: %w", err)
-		}
-	case options.PredicateSLSA:
-		var slsaProvenanceStatement in_toto.ProvenanceStatementSLSA02
-		if err := json.Unmarshal(decodedPayload, &slsaProvenanceStatement); err != nil {
-			return nil, statement.PredicateType, fmt.Errorf("unmarshaling ProvenanceStatementSLSA02): %w", err)
-		}
-		payload, err = json.Marshal(slsaProvenanceStatement)
-		if err != nil {
-			return nil, statement.PredicateType, fmt.Errorf("marshaling ProvenanceStatementSLSA02: %w", err)
-		}
-	case options.PredicateSPDX, options.PredicateSPDXJSON:
-		var spdxStatement in_toto.SPDXStatement
-		if err := json.Unmarshal(decodedPayload, &spdxStatement); err != nil {
-			return nil, statement.PredicateType, fmt.Errorf("unmarshaling SPDXStatement: %w", err)
-		}
-		payload, err = json.Marshal(spdxStatement)
-		if err != nil {
-			return nil, statement.PredicateType, fmt.Errorf("marshaling SPDXStatement: %w", err)
-		}
-	case options.PredicateCycloneDX:
-		var cyclonedxStatement in_toto.CycloneDXStatement
-		if err := json.Unmarshal(decodedPayload, &cyclonedxStatement); err != nil {
-			return nil, statement.PredicateType, fmt.Errorf("unmarshaling CycloneDXStatement: %w", err)
-		}
-		payload, err = json.Marshal(cyclonedxStatement)
-		if err != nil {
-			return nil, statement.PredicateType, fmt.Errorf("marshaling CycloneDXStatement: %w", err)
-		}
-	case options.PredicateVuln:
-		var vulnStatement attestation.CosignVulnStatement
-		if err := json.Unmarshal(decodedPayload, &vulnStatement); err != nil {
-			return nil, statement.PredicateType, fmt.Errorf("unmarshaling CosignVulnStatement: %w", err)
-		}
-		payload, err = json.Marshal(vulnStatement)
-		if err != nil {
-			return nil, statement.PredicateType, fmt.Errorf("marshaling CosignVulnStatement: %w", err)
-		}
-	default:
-		// Valid URI type reaches here.
-		payload, err = statement.MarshalJSON()
-		if err != nil {
-			return nil, statement.PredicateType, fmt.Errorf("generating Statement: %w", err)
-		}
+	payload, err := statement.MarshalJSON()
+	if err != nil {
+		return nil, statement.PredicateType, fmt.Errorf("generating Statement: %w", err)
 	}
 	return payload, statement.PredicateType, nil
 }
