@@ -27,6 +27,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -790,7 +791,20 @@ func correctAnnotations(wanted, have map[string]any) bool {
 	return true
 }
 
-func GetBundles(_ context.Context, signedImgRef name.Reference, registryClientOpts []ociremote.Option, nameOpts ...name.Option) ([]*sgbundle.Bundle, *v1.Hash, error) {
+// sigstoreBundleMediaTypePrefix matches every published Sigstore bundle media type.
+const sigstoreBundleMediaTypePrefix = "application/vnd.dev.sigstore.bundle"
+
+// sigstoreBundleContentAnnotation is set on bundle referrers written by cosign.
+// Some registries copy this annotation into the referrers list even when they
+// report the config media type instead of the manifest artifact type.
+const sigstoreBundleContentAnnotation = "dev.sigstore.bundle.content"
+
+// GetBundles returns the Sigstore bundles attached to signedImgRef as OCI referrers.
+// Referrers that are not Sigstore bundles are ignored. A failure to fetch a bundle
+// referrer, or a referrer that cannot be classified, is returned so callers can
+// tell a registry failure from an image that has no attestations. Bundles that
+// were fetched are returned with that error; the set is partial.
+func GetBundles(ctx context.Context, signedImgRef name.Reference, registryClientOpts []ociremote.Option, nameOpts ...name.Option) ([]*sgbundle.Bundle, *v1.Hash, error) {
 	// This is a carefully optimized sequence for fetching the signatures of the
 	// entity that minimizes registry requests when supplied with a digest input
 	digest, err := ociremote.ResolveDigest(signedImgRef, registryClientOpts...)
@@ -818,6 +832,7 @@ func GetBundles(_ context.Context, signedImgRef name.Reference, registryClientOp
 	}
 
 	var bundles = make([]*sgbundle.Bundle, 0, len(index.Manifests))
+	fetchErrs := make([]error, 0, len(index.Manifests))
 	for _, result := range index.Manifests {
 		var st name.Reference
 		if len(nameOpts) > 0 {
@@ -830,11 +845,24 @@ func GetBundles(_ context.Context, signedImgRef name.Reference, registryClientOp
 		}
 		bundle, err := ociremote.Bundle(st, registryClientOpts...)
 		if err != nil {
-			// There may be non-Sigstore referrers in the index, so we can ignore them.
-			// TODO: Should we surface any errors here (e.g. if the bundle is invalid)?
+			// Non-Sigstore referrers are expected in the index and are skipped.
+			// A bundle whose manifest or blob cannot be fetched must not be
+			// dropped: that is indistinguishable from "no attestations".
+			if shouldReportReferrerFetchError(&result, err) {
+				ui.Warnf(ctx, "failed to fetch referrer %s: %v", result.Digest, err)
+				fetchErrs = append(fetchErrs, fmt.Errorf("fetching referrer %s: %w", result.Digest, err))
+			}
 			continue
 		}
 		bundles = append(bundles, bundle)
+	}
+
+	if len(fetchErrs) > 0 {
+		err := fmt.Errorf("failed to fetch bundle referrers: %w", errors.Join(fetchErrs...))
+		if len(bundles) == 0 {
+			return nil, nil, err
+		}
+		return bundles, &h, err
 	}
 
 	if len(bundles) == 0 {
@@ -844,6 +872,48 @@ func GetBundles(_ context.Context, signedImgRef name.Reference, registryClientOp
 	}
 
 	return bundles, &h, nil
+}
+
+// isSigstoreBundleReferrer reports whether the referrers-list descriptor is a
+// Sigstore bundle. Registries differ on whether they populate artifactType from
+// the manifest artifact type or from the config media type, so bundle
+// annotations are checked as well.
+func isSigstoreBundleReferrer(desc *v1.Descriptor) bool {
+	return strings.HasPrefix(desc.ArtifactType, sigstoreBundleMediaTypePrefix) ||
+		desc.Annotations[sigstoreBundleContentAnnotation] != "" ||
+		desc.Annotations[ociremote.BundlePredicateType] != ""
+}
+
+// isKnownNonBundleReferrer reports whether the descriptor is explicitly some
+// other artifact. An empty artifact type is not enough to decide.
+func isKnownNonBundleReferrer(desc *v1.Descriptor) bool {
+	return desc.ArtifactType != "" && !isSigstoreBundleReferrer(desc)
+}
+
+// isReferrerFetchError reports whether err means the referrer manifest or blob
+// was not retrieved. Parse failures for a payload that was fetched are not
+// fetch errors; non-Sigstore referrers fail that way and stay skipped.
+func isReferrerFetchError(err error) bool {
+	var terr *transport.Error
+	if errors.As(err, &terr) {
+		return true
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return true
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr)
+}
+
+// shouldReportReferrerFetchError reports whether a referrer error has to be
+// returned. Known non-Sigstore referrers are ignored. Bundle referrers and
+// referrers that could not be classified are reported when the failure is a
+// fetch, so a registry error is not turned into an empty attestation set.
+func shouldReportReferrerFetchError(desc *v1.Descriptor, err error) bool {
+	if isKnownNonBundleReferrer(desc) {
+		return false
+	}
+	return isReferrerFetchError(err)
 }
 
 // bundleDescriptor holds the digest and path to a bundle blob in a local OCI layout
