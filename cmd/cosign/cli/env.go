@@ -108,18 +108,13 @@ func printEnv(envVars map[env.Variable]env.VariableOpts,
 			"TUF_",
 		} {
 			if strings.HasPrefix(e, prefix) {
-				// os.Environ returns key=value pairs, so we split by =
-				envSplit := strings.Split(e, "=")
-				key := envSplit[0]
+				// os.Environ returns key=value pairs, so we split on the first =
+				// to preserve any = characters in the value
+				key, val, _ := strings.Cut(e, "=")
 
 				// Skip registered environment variables (those are already printed above)
 				if _, ok := envVars[env.Variable(key)]; ok {
 					continue
-				}
-
-				val := ""
-				if len(envSplit) == 2 {
-					val = envSplit[1]
 				}
 
 				nonRegEnv[key] = val
