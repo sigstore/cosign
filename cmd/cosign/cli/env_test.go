@@ -96,6 +96,16 @@ COSIGN_TEST3=abcd
 COSIGN_TEST2=
 COSIGN_TEST3=
 `
+
+	expectedWithNonRegisteredEnvValueWithEqualsSensitive = `COSIGN_TEST1=abcd
+COSIGN_TEST2=
+COSIGN_TEST3=https://example.com/?a=b
+`
+
+	expectedWithNonRegisteredEnvValueWithEqualsHidden = `COSIGN_TEST1=abcd
+COSIGN_TEST2=
+COSIGN_TEST3=******
+`
 )
 
 var (
@@ -278,6 +288,30 @@ func TestPrintEnv(t *testing.T) {
 			showDescriptions:    false,
 			showSensitiveValues: false,
 			expectedOutput:      expectedWithNonRegisteredEnvNoDescEmpty,
+		},
+		{
+			name: "print unregistered variable whose value contains = (sensitive enabled)",
+			environmentVariables: map[string]string{
+				"COSIGN_TEST1": "abcd",
+				"COSIGN_TEST2": "",
+				"COSIGN_TEST3": "https://example.com/?a=b",
+			},
+			registeredVariables: variables,
+			showDescriptions:    false,
+			showSensitiveValues: true,
+			expectedOutput:      expectedWithNonRegisteredEnvValueWithEqualsSensitive,
+		},
+		{
+			name: "print unregistered variable whose value contains = (sensitive disabled)",
+			environmentVariables: map[string]string{
+				"COSIGN_TEST1": "abcd",
+				"COSIGN_TEST2": "",
+				"COSIGN_TEST3": "a=b",
+			},
+			registeredVariables: variables,
+			showDescriptions:    false,
+			showSensitiveValues: false,
+			expectedOutput:      expectedWithNonRegisteredEnvValueWithEqualsHidden,
 		},
 	}
 
