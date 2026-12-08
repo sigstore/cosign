@@ -14,12 +14,15 @@
 package verify
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/sigstore/cosign/v4/internal/ui"
 	"github.com/sigstore/cosign/v4/pkg/cosign"
 	"github.com/sigstore/cosign/v4/pkg/cosign/env"
+	"github.com/sigstore/rekor/pkg/generated/client"
 )
 
 func TestSetTrustedMaterialNewBundleTUFError(t *testing.T) {
@@ -71,6 +74,83 @@ func TestVerifyOfflineWithKey(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := verifyOfflineWithKey(tc.keyRef, tc.sk, &tc.co); got != tc.want {
 				t.Errorf("verifyOfflineWithKey() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestPrintVerificationHeader(t *testing.T) {
+	const (
+		offlineTlogLine  = "Existence of the claims in the transparency log was verified offline"
+		onlineTlogLine   = "The claims were present in the transparency log"
+		tlogValidityLine = "The signatures were integrated into the transparency log when the certificate was valid"
+		fulcioLine       = "The code-signing certificate was verified using trusted certificate authority certificates"
+	)
+
+	tests := []struct {
+		name           string
+		co             cosign.CheckOpts
+		bundleVerified bool
+		fulcioVerified bool
+		wantContains   []string
+		wantAbsent     []string
+	}{
+		{
+			name:           "bundle verified with IgnoreTlog omits offline tlog claim",
+			co:             cosign.CheckOpts{IgnoreTlog: true},
+			bundleVerified: true,
+			wantAbsent:     []string{offlineTlogLine, onlineTlogLine, tlogValidityLine},
+		},
+		{
+			name:           "bundle verified without IgnoreTlog prints offline tlog claim",
+			co:             cosign.CheckOpts{IgnoreTlog: false},
+			bundleVerified: true,
+			wantContains:   []string{offlineTlogLine},
+			wantAbsent:     []string{onlineTlogLine, tlogValidityLine},
+		},
+		{
+			name:           "rekor client with IgnoreTlog omits online tlog claims",
+			co:             cosign.CheckOpts{IgnoreTlog: true, RekorClient: &client.Rekor{}},
+			bundleVerified: false,
+			wantAbsent:     []string{offlineTlogLine, onlineTlogLine, tlogValidityLine},
+		},
+		{
+			name:           "rekor client without IgnoreTlog prints online tlog claims",
+			co:             cosign.CheckOpts{IgnoreTlog: false, RekorClient: &client.Rekor{}},
+			bundleVerified: false,
+			wantContains:   []string{onlineTlogLine, tlogValidityLine},
+			wantAbsent:     []string{offlineTlogLine},
+		},
+		{
+			name:           "bundle not verified and no rekor client omits tlog claims",
+			co:             cosign.CheckOpts{IgnoreTlog: false},
+			bundleVerified: false,
+			wantAbsent:     []string{offlineTlogLine, onlineTlogLine, tlogValidityLine},
+		},
+		{
+			name:           "IgnoreTlog preserves other verification claims",
+			co:             cosign.CheckOpts{IgnoreTlog: true},
+			bundleVerified: true,
+			fulcioVerified: true,
+			wantContains:   []string{fulcioLine},
+			wantAbsent:     []string{offlineTlogLine, onlineTlogLine},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			out := ui.RunWithTestCtx(func(ctx context.Context, _ ui.WriteFunc) {
+				PrintVerificationHeader(ctx, "example.com/repo:latest", &tc.co, tc.bundleVerified, tc.fulcioVerified)
+			})
+			for _, want := range tc.wantContains {
+				if !strings.Contains(out, want) {
+					t.Errorf("expected output to contain %q, got:\n%s", want, out)
+				}
+			}
+			for _, absent := range tc.wantAbsent {
+				if strings.Contains(out, absent) {
+					t.Errorf("expected output NOT to contain %q, got:\n%s", absent, out)
+				}
 			}
 		})
 	}
