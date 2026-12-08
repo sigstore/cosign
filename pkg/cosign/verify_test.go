@@ -884,3 +884,155 @@ func TestGetLocalBundles_TamperedTargetManifestBlob(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "target manifest digest mismatch")
 }
+
+func TestCheckCertificatePolicy(t *testing.T) {
+	rootCert, rootKey, err := test.GenerateRootCa()
+	require.NoError(t, err)
+	leafCert, _, err := test.GenerateLeafCert("trusted-builder@example.com", "https://accounts.google.com", rootCert, rootKey)
+	require.NoError(t, err)
+	multiSANCert, _, err := test.GenerateLeafCertWithSubjectAlternateNames(
+		nil,
+		[]string{"trusted-builder@example.com", "release-bot@other.org"},
+		nil,
+		nil,
+		"https://accounts.google.com",
+		rootCert,
+		rootKey,
+	)
+	require.NoError(t, err)
+
+	tests := []struct {
+		name          string
+		cert          *x509.Certificate
+		identities    []Identity
+		wantErrSubstr string
+	}{
+		{
+			name: "matching exact issuer and subject",
+			cert: leafCert,
+			identities: []Identity{{
+				Issuer:  "https://accounts.google.com",
+				Subject: "trusted-builder@example.com",
+			}},
+		},
+		{
+			name: "matching regexp subject only",
+			cert: leafCert,
+			identities: []Identity{{
+				Issuer:        "https://accounts.google.com",
+				SubjectRegExp: "^trusted-builder@example\\.com$",
+			}},
+		},
+		{
+			name: "mismatched exact issuer only",
+			cert: leafCert,
+			identities: []Identity{{
+				Issuer:  "https://token.actions.githubusercontent.com",
+				Subject: "trusted-builder@example.com",
+			}},
+			wantErrSubstr: "none of the expected identities matched",
+		},
+		{
+			name: "mismatched exact issuer is not bypassed by matching issuer regexp",
+			cert: leafCert,
+			identities: []Identity{{
+				Issuer:       "https://token.actions.githubusercontent.com",
+				IssuerRegExp: ".*",
+				Subject:      "trusted-builder@example.com",
+			}},
+			wantErrSubstr: "none of the expected identities matched",
+		},
+		{
+			name: "matching exact issuer with mismatched issuer regexp",
+			cert: leafCert,
+			identities: []Identity{{
+				Issuer:       "https://accounts.google.com",
+				IssuerRegExp: "^https://token\\.actions\\.githubusercontent\\.com$",
+				Subject:      "trusted-builder@example.com",
+			}},
+			wantErrSubstr: "none of the expected identities matched",
+		},
+		{
+			name: "matching exact issuer with malformed issuer regexp",
+			cert: leafCert,
+			identities: []Identity{{
+				Issuer:       "https://accounts.google.com",
+				IssuerRegExp: "[",
+				Subject:      "trusted-builder@example.com",
+			}},
+			wantErrSubstr: "malformed issuer in identity",
+		},
+		{
+			name: "mismatched exact issuer with malformed issuer regexp",
+			cert: leafCert,
+			identities: []Identity{{
+				Issuer:       "https://token.actions.githubusercontent.com",
+				IssuerRegExp: "[",
+				Subject:      "trusted-builder@example.com",
+			}},
+			wantErrSubstr: "malformed issuer in identity",
+		},
+		{
+			name: "mismatched exact subject is not bypassed by matching subject regexp",
+			cert: leafCert,
+			identities: []Identity{{
+				Issuer:        "https://accounts.google.com",
+				Subject:       "other@example.com",
+				SubjectRegExp: ".*@example\\.com$",
+			}},
+			wantErrSubstr: "none of the expected identities matched",
+		},
+		{
+			name: "matching exact subject with mismatched subject regexp",
+			cert: leafCert,
+			identities: []Identity{{
+				Issuer:        "https://accounts.google.com",
+				Subject:       "trusted-builder@example.com",
+				SubjectRegExp: "^admin@example\\.com$",
+			}},
+			wantErrSubstr: "none of the expected identities matched",
+		},
+		{
+			name: "matching exact subject with malformed subject regexp",
+			cert: leafCert,
+			identities: []Identity{{
+				Issuer:        "https://accounts.google.com",
+				Subject:       "trusted-builder@example.com",
+				SubjectRegExp: "[",
+			}},
+			wantErrSubstr: "malformed subject in identity",
+		},
+		{
+			name: "multi-SAN split match across two SANs is rejected",
+			cert: multiSANCert,
+			identities: []Identity{{
+				Issuer:        "https://accounts.google.com",
+				Subject:       "trusted-builder@example.com",
+				SubjectRegExp: ".*@other\\.org$",
+			}},
+			wantErrSubstr: "none of the expected identities matched",
+		},
+		{
+			name: "matching both exact and regexp for issuer and subject",
+			cert: leafCert,
+			identities: []Identity{{
+				Issuer:        "https://accounts.google.com",
+				IssuerRegExp:  "^https://accounts\\.google\\.com$",
+				Subject:       "trusted-builder@example.com",
+				SubjectRegExp: "^trusted-builder@example\\.com$",
+			}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := CheckCertificatePolicy(tt.cert, &CheckOpts{Identities: tt.identities})
+			if tt.wantErrSubstr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tt.wantErrSubstr)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}

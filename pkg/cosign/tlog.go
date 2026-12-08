@@ -201,6 +201,9 @@ func rekorEntry(checksum NamedHash, signature, pubKey []byte) hashedrekord_v001.
 }
 
 func ComputeLeafHash(e *models.LogEntryAnon) ([]byte, error) {
+	if e == nil {
+		return nil, errors.New("tlog entry not provided")
+	}
 	bodyStr, ok := e.Body.(string)
 	if !ok {
 		return nil, fmt.Errorf("invalid body type: expected string, got %T", e.Body)
@@ -318,11 +321,19 @@ func FindTlogEntry(ctx context.Context, rekorClient *client.Rekor,
 // VerifyTLogEntryOffline verifies a TLog entry against a map of trusted rekorPubKeys indexed
 // by log id.
 func VerifyTLogEntryOffline(ctx context.Context, e *models.LogEntryAnon, rekorPubKeys *TrustedTransparencyLogPubKeys, trustedMaterial root.TrustedMaterial) error {
+	if e == nil {
+		return errors.New("tlog entry not provided")
+	}
 	if e.Verification == nil || e.Verification.InclusionProof == nil {
 		return errors.New("inclusion proof not provided")
 	}
 	if e.Verification.InclusionProof.RootHash == nil || e.Verification.InclusionProof.LogIndex == nil || e.Verification.InclusionProof.TreeSize == nil {
 		return errors.New("inclusion proof fields not provided")
+	}
+	if e.LogID == nil ||
+		e.IntegratedTime == nil ||
+		e.LogIndex == nil {
+		return errors.New("tlog entry fields not provided")
 	}
 
 	if trustedMaterial == nil && (rekorPubKeys == nil || rekorPubKeys.Keys == nil) {
@@ -354,6 +365,9 @@ func VerifyTLogEntryOffline(ctx context.Context, e *models.LogEntryAnon, rekorPu
 
 	// Verify rekor's signature over the SET.
 	if trustedMaterial != nil {
+		if e.Verification.InclusionProof.Checkpoint == nil {
+			return errors.New("inclusion proof checkpoint not provided")
+		}
 		logID, err := hex.DecodeString(*e.LogID)
 		if err != nil {
 			return fmt.Errorf("decoding log ID: %w", err)

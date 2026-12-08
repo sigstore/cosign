@@ -33,6 +33,7 @@ import (
 	"github.com/sigstore/rekor/pkg/generated/models"
 	rtypes "github.com/sigstore/rekor/pkg/types"
 	hashedrekord_v001 "github.com/sigstore/rekor/pkg/types/hashedrekord/v0.0.1"
+	"github.com/sigstore/sigstore-go/pkg/root"
 	"github.com/sigstore/sigstore/pkg/cryptoutils"
 	"github.com/sigstore/sigstore/pkg/signature"
 	"github.com/sigstore/sigstore/pkg/tuf"
@@ -218,6 +219,21 @@ func TestComputeLeafHash(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("nil entry", func(t *testing.T) {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Fatalf("unexpected panic: %v", r)
+			}
+		}()
+		_, err := ComputeLeafHash(nil)
+		if err == nil {
+			t.Fatalf("expected error, got nil")
+		}
+		if !strings.Contains(err.Error(), "tlog entry not provided") {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
 }
 
 func TestVerifyTLogEntryOfflineRejectsMalformedEntryWithoutPanic(t *testing.T) {
@@ -227,10 +243,67 @@ func TestVerifyTLogEntryOfflineRejectsMalformedEntryWithoutPanic(t *testing.T) {
 	rekorPubKeys := NewTrustedTransparencyLogPubKeys()
 	rekorPubKeys.Keys = map[string]TransparencyLogPubKey{}
 
+	rsaPrivKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("unable to create RSA test key: %v", err)
+	}
+	rsaPEM, err := cryptoutils.MarshalPublicKeyToPEM(&rsaPrivKey.PublicKey)
+	if err != nil {
+		t.Fatalf("unable to marshal RSA test key: %v", err)
+	}
+	sigSigner, err := signature.LoadRSAPKCS1v15Signer(rsaPrivKey, crypto.SHA256)
+	if err != nil {
+		t.Fatalf("unable to load RSA signer: %v", err)
+	}
+	blob := []byte("foo")
+	blobSignature, err := sigSigner.SignMessage(bytes.NewReader(blob))
+	if err != nil {
+		t.Fatal(err)
+	}
+	payloadHash := sha256.Sum256(blob)
+	entryProps, err := hashedrekord_v001.V001Entry{}.CreateFromArtifactProperties(ctx, rtypes.ArtifactProperties{
+		ArtifactHash:   hex.EncodeToString(payloadHash[:]),
+		SignatureBytes: blobSignature,
+		PublicKeyBytes: [][]byte{rsaPEM},
+		PKIFormat:      "x509",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rekorEntry, err := rtypes.UnmarshalEntry(entryProps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	canonicalEntry, err := rekorEntry.Canonicalize(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	validBody := base64.StdEncoding.EncodeToString(canonicalEntry)
+	leafHash, err := ComputeLeafHash(&models.LogEntryAnon{Body: validBody})
+	if err != nil {
+		t.Fatal(err)
+	}
+	validRootHash := hex.EncodeToString(leafHash)
+	validProof := &models.LogEntryAnonVerification{
+		InclusionProof: &models.InclusionProof{
+			LogIndex:   new(int64(0)),
+			TreeSize:   new(int64(1)),
+			RootHash:   new(validRootHash),
+			Checkpoint: new("rekor.sigstore.dev - 1\n1\nhash\n\n\u2014 rekor.sigstore.dev sig\n"),
+		},
+	}
+
 	tests := []struct {
-		name string
-		lea  *models.LogEntryAnon
+		name            string
+		lea             *models.LogEntryAnon
+		trustedMaterial root.TrustedMaterial
+		wantErrSubstr   string
 	}{
+		{
+			name:          "nil entry",
+			lea:           nil,
+			wantErrSubstr: "tlog entry not provided",
+		},
 		{
 			name: "nil root hash",
 			lea: &models.LogEntryAnon{
@@ -246,6 +319,7 @@ func TestVerifyTLogEntryOfflineRejectsMalformedEntryWithoutPanic(t *testing.T) {
 					},
 				},
 			},
+			wantErrSubstr: "inclusion proof fields not provided",
 		},
 		{
 			name: "nil log index",
@@ -262,6 +336,7 @@ func TestVerifyTLogEntryOfflineRejectsMalformedEntryWithoutPanic(t *testing.T) {
 					},
 				},
 			},
+			wantErrSubstr: "inclusion proof fields not provided",
 		},
 		{
 			name: "nil tree size",
@@ -278,6 +353,7 @@ func TestVerifyTLogEntryOfflineRejectsMalformedEntryWithoutPanic(t *testing.T) {
 					},
 				},
 			},
+			wantErrSubstr: "inclusion proof fields not provided",
 		},
 		{
 			name: "non-string body",
@@ -294,6 +370,95 @@ func TestVerifyTLogEntryOfflineRejectsMalformedEntryWithoutPanic(t *testing.T) {
 					},
 				},
 			},
+			wantErrSubstr: "invalid body type",
+		},
+		{
+			name: "nil top-level log ID with legacy TUF",
+			lea: &models.LogEntryAnon{
+				Body:           validBody,
+				LogIndex:       new(int64(0)),
+				LogID:          nil,
+				IntegratedTime: new(time.Now().Unix()),
+				Verification:   validProof,
+			},
+			wantErrSubstr: "tlog entry fields not provided",
+		},
+		{
+			name:            "nil top-level log ID with trusted material",
+			trustedMaterial: &root.BaseTrustedMaterial{},
+			lea: &models.LogEntryAnon{
+				Body:           validBody,
+				LogIndex:       new(int64(0)),
+				LogID:          nil,
+				IntegratedTime: new(time.Now().Unix()),
+				Verification:   validProof,
+			},
+			wantErrSubstr: "tlog entry fields not provided",
+		},
+		{
+			name: "nil integrated time with legacy TUF",
+			lea: &models.LogEntryAnon{
+				Body:           validBody,
+				LogIndex:       new(int64(0)),
+				LogID:          new("deadbeef"),
+				IntegratedTime: nil,
+				Verification:   validProof,
+			},
+			wantErrSubstr: "tlog entry fields not provided",
+		},
+		{
+			name:            "nil integrated time with trusted material",
+			trustedMaterial: &root.BaseTrustedMaterial{},
+			lea: &models.LogEntryAnon{
+				Body:           validBody,
+				LogIndex:       new(int64(0)),
+				LogID:          new("deadbeef"),
+				IntegratedTime: nil,
+				Verification:   validProof,
+			},
+			wantErrSubstr: "tlog entry fields not provided",
+		},
+		{
+			name: "nil top-level log index with legacy TUF",
+			lea: &models.LogEntryAnon{
+				Body:           validBody,
+				LogIndex:       nil,
+				LogID:          new("deadbeef"),
+				IntegratedTime: new(time.Now().Unix()),
+				Verification:   validProof,
+			},
+			wantErrSubstr: "tlog entry fields not provided",
+		},
+		{
+			name:            "nil top-level log index with trusted material",
+			trustedMaterial: &root.BaseTrustedMaterial{},
+			lea: &models.LogEntryAnon{
+				Body:           validBody,
+				LogIndex:       nil,
+				LogID:          new("deadbeef"),
+				IntegratedTime: new(time.Now().Unix()),
+				Verification:   validProof,
+			},
+			wantErrSubstr: "tlog entry fields not provided",
+		},
+		{
+			name:            "nil checkpoint with trusted material",
+			trustedMaterial: &root.BaseTrustedMaterial{},
+			lea: &models.LogEntryAnon{
+				Body:           validBody,
+				LogIndex:       new(int64(0)),
+				LogID:          new("deadbeef"),
+				IntegratedTime: new(time.Now().Unix()),
+				Verification: &models.LogEntryAnonVerification{
+					InclusionProof: &models.InclusionProof{
+						LogIndex:   new(int64(0)),
+						TreeSize:   new(int64(1)),
+						RootHash:   new(validRootHash),
+						Checkpoint: nil,
+					},
+				},
+			},
+			wantErrSubstr: "inclusion proof checkpoint not provided",
 		},
 	}
 
@@ -305,8 +470,12 @@ func TestVerifyTLogEntryOfflineRejectsMalformedEntryWithoutPanic(t *testing.T) {
 				}
 			}()
 
-			if err := VerifyTLogEntryOffline(ctx, tt.lea, &rekorPubKeys, nil); err == nil {
+			err := VerifyTLogEntryOffline(ctx, tt.lea, &rekorPubKeys, tt.trustedMaterial)
+			if err == nil {
 				t.Fatalf("expected error, got nil")
+			}
+			if !strings.Contains(err.Error(), tt.wantErrSubstr) {
+				t.Fatalf("unexpected error: got %q, want substring %q", err.Error(), tt.wantErrSubstr)
 			}
 		})
 	}
