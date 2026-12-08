@@ -69,8 +69,11 @@ func (c *VerifyAttestationCommand) Exec(ctx context.Context, images []string) (e
 		return flag.ErrHelp
 	}
 
-	// key and cert identity are mutually exclusive
-	if options.NOf(c.KeyRef, c.CertIdentity, c.CertIdentityRegexp) > 1 {
+	// key and certificate constraint flags are mutually exclusive
+	if options.NOf(c.KeyRef, c.CertIdentity, c.CertIdentityRegexp) > 1 ||
+		(c.KeyRef != "" && hasCertConstraintFlags(c.CertVerifyOptions,
+			c.CertGithubWorkflowTrigger, c.CertGithubWorkflowSha, c.CertGithubWorkflowName,
+			c.CertGithubWorkflowRepository, c.CertGithubWorkflowRef)) {
 		return &options.KeyAndIdentityParseError{}
 	}
 

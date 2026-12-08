@@ -281,6 +281,76 @@ func TestVerifyMutuallyExclusiveFlags(t *testing.T) {
 			},
 			expectedError: &options.PubKeyParseError{},
 		},
+		{
+			name: "both key and cert oidc issuer",
+			cmd: VerifyCommand{
+				KeyRef: "key.pub",
+				CertVerifyOptions: options.CertVerifyOptions{
+					CertOidcIssuer: "https://token.actions.githubusercontent.com",
+				},
+			},
+			expectedError: &options.KeyAndIdentityParseError{},
+		},
+		{
+			name: "both key and cert oidc issuer regexp",
+			cmd: VerifyCommand{
+				KeyRef: "key.pub",
+				CertVerifyOptions: options.CertVerifyOptions{
+					CertOidcIssuerRegexp: "^https://token\\.actions\\.githubusercontent\\.com$",
+				},
+			},
+			expectedError: &options.KeyAndIdentityParseError{},
+		},
+		{
+			name: "both key and cert github workflow trigger",
+			cmd: VerifyCommand{
+				KeyRef:                    "key.pub",
+				CertGithubWorkflowTrigger: "push",
+			},
+			expectedError: &options.KeyAndIdentityParseError{},
+		},
+		{
+			name: "both key and cert github workflow sha",
+			cmd: VerifyCommand{
+				KeyRef:                "key.pub",
+				CertGithubWorkflowSha: "deadbeef",
+			},
+			expectedError: &options.KeyAndIdentityParseError{},
+		},
+		{
+			name: "both key and cert github workflow name",
+			cmd: VerifyCommand{
+				KeyRef:                 "key.pub",
+				CertGithubWorkflowName: "release",
+			},
+			expectedError: &options.KeyAndIdentityParseError{},
+		},
+		{
+			name: "both key and cert github workflow repository",
+			cmd: VerifyCommand{
+				KeyRef:                       "key.pub",
+				CertGithubWorkflowRepository: "org/repo",
+			},
+			expectedError: &options.KeyAndIdentityParseError{},
+		},
+		{
+			name: "both key and cert github workflow ref",
+			cmd: VerifyCommand{
+				KeyRef:                "key.pub",
+				CertGithubWorkflowRef: "refs/heads/main",
+			},
+			expectedError: &options.KeyAndIdentityParseError{},
+		},
+		{
+			name: "both key and embedded cert github workflow ref",
+			cmd: VerifyCommand{
+				KeyRef: "key.pub",
+				CertVerifyOptions: options.CertVerifyOptions{
+					CertGithubWorkflowRef: "refs/heads/main",
+				},
+			},
+			expectedError: &options.KeyAndIdentityParseError{},
+		},
 	}
 
 	for _, tt := range tts {
