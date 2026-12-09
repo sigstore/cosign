@@ -86,7 +86,7 @@ linters:
       - linters:
           - staticcheck
         # Newly deprecated packages in github.com/sigstore/sigstore v1.10.9 awaiting migration to sigstore-go
-        text: "SA1019: github.com/sigstore/sigstore/pkg/(tuf|fulcioroots|cryptoutils/goodkey) is deprecated"
+        text: "SA1019: github.com/sigstore/sigstore/pkg/(tuf|cryptoutils/goodkey) is deprecated"
       - linters:
           - revive
         path: cmd/cosign/errors/

@@ -56,7 +56,6 @@ import (
 	"github.com/sigstore/cosign/v4/cmd/cosign/cli/trustedroot"
 	cliverify "github.com/sigstore/cosign/v4/cmd/cosign/cli/verify"
 	"github.com/sigstore/cosign/v4/pkg/cosign"
-	"github.com/sigstore/cosign/v4/pkg/cosign/env"
 	ociremote "github.com/sigstore/cosign/v4/pkg/oci/remote"
 	sigs "github.com/sigstore/cosign/v4/pkg/signature"
 	v1 "github.com/sigstore/protobuf-specs/gen/pb-go/common/v1"
@@ -488,21 +487,6 @@ func registryClientOpts(ctx context.Context) []remote.Option {
 	}
 }
 
-// setLocalEnv sets SIGSTORE_CT_LOG_PUBLIC_KEY_FILE, SIGSTORE_ROOT_FILE, and SIGSTORE_REKOR_PUBLIC_KEY for the locally running sigstore deployment.
-func setLocalEnv(t *testing.T, dir string) error {
-	ctLogKey := os.Getenv("CT_LOG_KEY") //nolint: forbidigo
-	t.Setenv(env.VariableSigstoreCTLogPublicKeyFile.String(), ctLogKey)
-	err := downloadAndSetEnv(t, fulcioURL+"/api/v1/rootCert", env.VariableSigstoreRootFile.String(), dir)
-	if err != nil {
-		return fmt.Errorf("error setting %s env var: %w", env.VariableSigstoreRootFile.String(), err)
-	}
-	err = downloadAndSetEnv(t, rekorURL+"/api/v1/log/publicKey", env.VariableSigstoreRekorPublicKey.String(), dir)
-	if err != nil {
-		return fmt.Errorf("error setting %s env var: %w", env.VariableSigstoreRekorPublicKey.String(), err)
-	}
-	return nil
-}
-
 // copyFile copies a file from a source to a destination.
 func copyFile(src, dst string) error {
 	f, err := os.Open(src) //nolint: gosec
@@ -533,21 +517,6 @@ func downloadFile(url string, fp *os.File) error {
 	if err != nil {
 		return fmt.Errorf("error writing to file: %w", err)
 	}
-	return nil
-}
-
-// downloadAndSetEnv fetches a URL and sets the given environment variable to point to the downloaded file path.
-func downloadAndSetEnv(t *testing.T, url, envVar, dir string) error {
-	f, err := os.CreateTemp(dir, "")
-	if err != nil {
-		return fmt.Errorf("error creating temp file: %w", err)
-	}
-	defer f.Close()
-	err = downloadFile(url, f)
-	if err != nil {
-		return fmt.Errorf("error downloading file: %w", err)
-	}
-	t.Setenv(envVar, f.Name())
 	return nil
 }
 
