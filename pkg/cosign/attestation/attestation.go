@@ -17,6 +17,7 @@ package attestation
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"reflect"
@@ -284,20 +285,18 @@ func generateCustomPredicate(rawPayload []byte, customType, timestamp string) (m
 
 func generateSLSAProvenanceStatementSLSA02(rawPayload []byte, digest string, repo string) (*Statement, error) {
 	var predicate slsa02_attest.Provenance
-	err := checkRequiredFields(rawPayload, []string{"builder", "buildType"})
-	if err != nil {
-		return nil, fmt.Errorf("provenance predicate: %w", err)
-	}
 	protoOpts := protojson.UnmarshalOptions{DiscardUnknown: true}
-	err = protoOpts.Unmarshal(rawPayload, &predicate)
+	err := protoOpts.Unmarshal(rawPayload, &predicate)
 	if err != nil {
 		return nil, fmt.Errorf("unmarshal Provenance predicate: %w", err)
 	}
 	switch {
+	case predicate.GetBuilder() == nil:
+		return nil, errors.New("provenance predicate: required field builder missing")
 	case predicate.GetBuilder().GetId() == "":
-		return nil, fmt.Errorf("provenance predicate: required field %s missing", "builder.id")
+		return nil, errors.New("provenance predicate: required field builder.id missing")
 	case predicate.GetBuildType() == "":
-		return nil, fmt.Errorf("provenance predicate: required field %s missing", "buildType")
+		return nil, errors.New("provenance predicate: required field buildType missing")
 	}
 	predicateObj, err := protoStructToStruct(&predicate)
 	if err != nil {
@@ -341,20 +340,20 @@ func generateSLSAProvenanceStatementSLSA1(rawPayload []byte, digest string, repo
 	}
 
 	var predicate slsa1_attest.Provenance
-	err = checkRequiredFields(modifiedPayload, []string{"buildDefinition", "runDetails"})
-	if err != nil {
-		return nil, fmt.Errorf("provenance predicate: %w", err)
-	}
 	protoOpts := protojson.UnmarshalOptions{DiscardUnknown: true}
 	err = protoOpts.Unmarshal(modifiedPayload, &predicate)
 	if err != nil {
 		return nil, fmt.Errorf("unmarshal Provenance predicate: %w", err)
 	}
 	switch {
+	case predicate.GetBuildDefinition() == nil:
+		return nil, errors.New("provenance predicate: required field buildDefinition missing")
 	case predicate.GetBuildDefinition().GetBuildType() == "":
-		return nil, fmt.Errorf("provenance predicate: required field %s missing", "buildDefinition.buildType")
+		return nil, errors.New("provenance predicate: required field buildDefinition.buildType missing")
+	case predicate.GetRunDetails() == nil:
+		return nil, errors.New("provenance predicate: required field runDetails missing")
 	case predicate.GetRunDetails().GetBuilder().GetId() == "":
-		return nil, fmt.Errorf("provenance predicate: required field %s missing", "runDetails.builder.id")
+		return nil, errors.New("provenance predicate: required field runDetails.builder.id missing")
 	}
 	predicateObj, err := protoStructToStruct(&predicate)
 	if err != nil {
@@ -492,6 +491,10 @@ func checkRequiredJSONFields(rawPayload []byte, typ reflect.Type) error {
 	if typ.Kind() == reflect.Pointer {
 		typ = typ.Elem()
 	}
+	var tmp map[string]any
+	if err := json.Unmarshal(rawPayload, &tmp); err != nil {
+		return err
+	}
 	// Create list of json tags, e.g. `json:"_type"`
 	attributeCount := typ.NumField()
 	allFields := make([]string, 0)
@@ -500,14 +503,6 @@ func checkRequiredJSONFields(rawPayload []byte, typ reflect.Type) error {
 		if len(jsonTagFields) < 2 && jsonTagFields[0] != "" && jsonTagFields[0] != "-" {
 			allFields = append(allFields, jsonTagFields[0])
 		}
-	}
-	return checkRequiredFields(rawPayload, allFields)
-}
-
-func checkRequiredFields(rawPayload []byte, allFields []string) error {
-	var tmp map[string]any
-	if err := json.Unmarshal(rawPayload, &tmp); err != nil {
-		return err
 	}
 
 	// Assert that there's a key in the passed map for each tag

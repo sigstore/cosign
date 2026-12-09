@@ -248,7 +248,8 @@ func TestGenerateStatementMissingRequiredFields(t *testing.T) {
 		Digest: "abcdef123456",
 		Repo:   "test-repo",
 	}
-	statement := `{"_type":"https://in-toto.io/Statement/v0.1","predicateType":"https://slsa.dev/provenance/v0.2","subject":[{"name":"test-repo","digest":{"sha256":"abcdef123456"}}],"predicate":{"builder":{"id":"2"},"buildType":"test"}}`
+	statement02 := `{"_type":"https://in-toto.io/Statement/v0.1","predicateType":"https://slsa.dev/provenance/v0.2","subject":[{"name":"test-repo","digest":{"sha256":"abcdef123456"}}],"predicate":{"builder":{"id":"2"},"buildType":"test"}}`
+	statement1 := `{"_type":"https://in-toto.io/Statement/v1","predicateType":"https://slsa.dev/provenance/v1","subject":[{"name":"test-repo","digest":{"sha256":"abcdef123456"}}],"predicate":{"buildDefinition":{"buildType":"test"},"runDetails":{"builder":{"id":"2"}}}}`
 
 	tests := []struct {
 		name      string
@@ -268,7 +269,7 @@ func TestGenerateStatementMissingRequiredFields(t *testing.T) {
 	}, {
 		name:      "slsaprovenance full statement",
 		predType:  "slsaprovenance",
-		predicate: statement,
+		predicate: statement02,
 		wantErr:   "required field builder missing",
 	}, {
 		name:      "slsaprovenance02 empty",
@@ -288,13 +289,13 @@ func TestGenerateStatementMissingRequiredFields(t *testing.T) {
 	}, {
 		name:      "slsaprovenance1 full statement",
 		predType:  "slsaprovenance1",
-		predicate: statement,
+		predicate: statement1,
 		wantErr:   "required field buildDefinition missing",
 	}, {
 		name:      "slsaprovenance null values",
 		predType:  "slsaprovenance",
 		predicate: `{"builder":null,"buildType":null}`,
-		wantErr:   "required field builder.id missing",
+		wantErr:   "required field builder missing",
 	}, {
 		name:      "slsaprovenance empty builder",
 		predType:  "slsaprovenance",
@@ -309,7 +310,7 @@ func TestGenerateStatementMissingRequiredFields(t *testing.T) {
 		name:      "slsaprovenance1 null values",
 		predType:  "slsaprovenance1",
 		predicate: `{"buildDefinition":null,"runDetails":null}`,
-		wantErr:   "required field buildDefinition.buildType missing",
+		wantErr:   "required field buildDefinition missing",
 	}, {
 		name:      "slsaprovenance1 empty buildDefinition",
 		predType:  "slsaprovenance1",
@@ -319,6 +320,36 @@ func TestGenerateStatementMissingRequiredFields(t *testing.T) {
 		name:      "slsaprovenance1 empty runDetails",
 		predType:  "slsaprovenance1",
 		predicate: `{"buildDefinition":{"buildType":"test"},"runDetails":{}}`,
+		wantErr:   "required field runDetails.builder.id missing",
+	}, {
+		name:      "slsaprovenance missing builder with buildType",
+		predType:  "slsaprovenance",
+		predicate: `{"buildType":"test"}`,
+		wantErr:   "required field builder missing",
+	}, {
+		name:      "slsaprovenance empty builder.id",
+		predType:  "slsaprovenance",
+		predicate: `{"builder":{"id":""},"buildType":"test"}`,
+		wantErr:   "required field builder.id missing",
+	}, {
+		name:      "slsaprovenance1 missing buildDefinition with runDetails",
+		predType:  "slsaprovenance1",
+		predicate: `{"runDetails":{"builder":{"id":"2"}}}`,
+		wantErr:   "required field buildDefinition missing",
+	}, {
+		name:      "slsaprovenance1 empty buildDefinition.buildType",
+		predType:  "slsaprovenance1",
+		predicate: `{"buildDefinition":{"buildType":""},"runDetails":{"builder":{"id":"2"}}}`,
+		wantErr:   "required field buildDefinition.buildType missing",
+	}, {
+		name:      "slsaprovenance1 empty runDetails.builder",
+		predType:  "slsaprovenance1",
+		predicate: `{"buildDefinition":{"buildType":"test"},"runDetails":{"builder":{}}}`,
+		wantErr:   "required field runDetails.builder.id missing",
+	}, {
+		name:      "slsaprovenance1 empty runDetails.builder.id",
+		predType:  "slsaprovenance1",
+		predicate: `{"buildDefinition":{"buildType":"test"},"runDetails":{"builder":{"id":""}}}`,
 		wantErr:   "required field runDetails.builder.id missing",
 	}}
 
