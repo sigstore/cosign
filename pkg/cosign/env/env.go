@@ -54,11 +54,7 @@ const (
 	VariableMaxAttachmentSize       Variable = "COSIGN_MAX_ATTACHMENT_SIZE"
 
 	// Sigstore environment variables
-	VariableSigstoreCTLogPublicKeyFile Variable = "SIGSTORE_CT_LOG_PUBLIC_KEY_FILE"
-	VariableSigstoreRootFile           Variable = "SIGSTORE_ROOT_FILE"
-	VariableSigstoreRekorPublicKey     Variable = "SIGSTORE_REKOR_PUBLIC_KEY"
-	VariableSigstoreIDToken            Variable = "SIGSTORE_ID_TOKEN" //nolint:gosec
-	VariableSigstoreTSACertificateFile Variable = "SIGSTORE_TSA_CERTIFICATE_FILE"
+	VariableSigstoreIDToken Variable = "SIGSTORE_ID_TOKEN" //nolint:gosec
 
 	// TUF environment variables
 	VariableTUFRootDir  Variable = "TUF_ROOT"
@@ -126,30 +122,6 @@ var (
 			Sensitive:   false,
 		},
 
-		VariableSigstoreCTLogPublicKeyFile: {
-			Description: "overrides what is used to validate the SCT coming back from Fulcio",
-			Expects:     "path to the public key file",
-			Sensitive:   false,
-			External:    true,
-		},
-		VariableSigstoreRootFile: {
-			Description: "overrides the public good instance root CA",
-			Expects:     "path to the root CA",
-			Sensitive:   false,
-			External:    true,
-		},
-		VariableSigstoreRekorPublicKey: {
-			Description: "if specified, you can specify an oob Public Key that Rekor uses",
-			Expects:     "path to the public key",
-			Sensitive:   false,
-			External:    true,
-		},
-		VariableSigstoreTSACertificateFile: {
-			Description: "path to the concatenated PEM-encoded TSA certificate file (leaf, intermediate(s), root) used by Sigstore",
-			Expects:     "path to the TSA certificate file",
-			Sensitive:   false,
-			External:    true,
-		},
 		VariableTUFMirror: {
 			Description: "URL of the TUF mirror. Use with TUF_ROOT_JSON to refresh TUF metadata during signing and verification commands. Setting this will cause cosign to attempt to use trusted_root.json if available and will ignore custom TUF metadata.",
 			Expects:     "URL of the TUF mirror",

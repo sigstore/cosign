@@ -13,9 +13,9 @@ run in a developer environment with no additional setup steps.
 
 In your tests, where cosign calls out to Fulcio or Rekor, make sure to set the
 service URLs to the constants `rekorURL` or `fulcioURL`, which point to the
-local instances of Rekor and Fulcio. Also have the test call the `setLocalEnv`
-which downloads keys from the ephemeral Sigstore services and configures cosign
-to trust them.
+local instances of Rekor and Fulcio. Use `prepareTrustedRoot` to download keys
+from the ephemeral Sigstore services and build a trusted root JSON file for
+cosign to verify against.
 
 Environment-specific tests
 --------------------------
