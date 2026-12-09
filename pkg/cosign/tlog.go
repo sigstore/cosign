@@ -18,7 +18,6 @@ import (
 	"bytes"
 	"context"
 	"crypto"
-	"crypto/ecdsa"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
@@ -26,12 +25,8 @@ import (
 	"errors"
 	"fmt"
 	"hash"
-	"os"
 
 	"github.com/go-openapi/strfmt"
-	"github.com/sigstore/cosign/v4/internal/ui"
-	"github.com/sigstore/cosign/v4/pkg/cosign/bundle"
-	"github.com/sigstore/cosign/v4/pkg/cosign/env"
 	"github.com/sigstore/rekor/pkg/generated/client"
 	"github.com/sigstore/rekor/pkg/generated/client/entries"
 	"github.com/sigstore/rekor/pkg/generated/models"
@@ -41,16 +36,8 @@ import (
 	hashedrekord_v001 "github.com/sigstore/rekor/pkg/types/hashedrekord/v0.0.1"
 	"github.com/sigstore/rekor/pkg/types/intoto"
 	intoto_v001 "github.com/sigstore/rekor/pkg/types/intoto/v0.0.1"
-	"github.com/sigstore/sigstore-go/pkg/root"
-	"github.com/sigstore/sigstore-go/pkg/tlog"
-	"github.com/sigstore/sigstore/pkg/cryptoutils"
-	"github.com/sigstore/sigstore/pkg/tuf"
-	"github.com/transparency-dev/merkle/proof"
 	"github.com/transparency-dev/merkle/rfc6962"
 )
-
-// This is the rekor transparency log public key target name
-var rekorTargetStr = `rekor.pub`
 
 type NamedHash interface {
 	hash.Hash
@@ -68,20 +55,6 @@ func (h CryptoNamedHash) HashFunc() crypto.Hash {
 
 func NewCryptoNamedHash(hashType crypto.Hash) NamedHash {
 	return CryptoNamedHash{Hash: hashType.New(), hashType: hashType}
-}
-
-// TransparencyLogPubKey contains the ECDSA verification key and the current status
-// of the key according to TUF metadata, whether it's active or expired.
-type TransparencyLogPubKey struct {
-	PubKey crypto.PublicKey
-	Status tuf.StatusKind
-}
-
-// This is a map of TransparencyLog public keys indexed by log ID that's used
-// in verification.
-type TrustedTransparencyLogPubKeys struct {
-	// A map of keys indexed by log ID
-	Keys map[string]TransparencyLogPubKey
 }
 
 const treeIDHexStringLen = 16
@@ -126,46 +99,6 @@ func intotoEntry(ctx context.Context, signature, pubKey []byte) (models.Proposed
 		ArtifactBytes:  signature,
 		PublicKeyBytes: pubKeyBytes,
 	})
-}
-
-// GetRekorPubs retrieves trusted Rekor public keys from the embedded or cached
-// TUF root. If expired, makes a network call to retrieve the updated targets.
-// There are two Env variable that can be used to override this behaviour:
-// SIGSTORE_REKOR_PUBLIC_KEY - If specified, location of the file that contains
-// the Rekor Public Key on local filesystem
-func GetRekorPubs(ctx context.Context) (*TrustedTransparencyLogPubKeys, error) {
-	publicKeys := NewTrustedTransparencyLogPubKeys()
-	altRekorPub := env.Getenv(env.VariableSigstoreRekorPublicKey)
-
-	if altRekorPub != "" {
-		raw, err := os.ReadFile(altRekorPub)
-		if err != nil {
-			return nil, fmt.Errorf("error reading alternate Rekor public key file: %w", err)
-		}
-		if err := publicKeys.AddTransparencyLogPubKey(raw, tuf.Active); err != nil {
-			return nil, fmt.Errorf("AddRekorPubKey: %w", err)
-		}
-	} else {
-		tufClient, err := tuf.NewFromEnv(ctx)
-		if err != nil {
-			return nil, err
-		}
-		targets, err := tufClient.GetTargetsByMeta(tuf.Rekor, []string{rekorTargetStr})
-		if err != nil {
-			return nil, err
-		}
-		for _, t := range targets {
-			if err := publicKeys.AddTransparencyLogPubKey(t.Target, t.Status); err != nil {
-				return nil, fmt.Errorf("AddRekorPubKey: %w", err)
-			}
-		}
-	}
-
-	if len(publicKeys.Keys) == 0 {
-		return nil, errors.New("none of the Rekor public keys have been found")
-	}
-
-	return &publicKeys, nil
 }
 
 func rekorEntryHashAlgorithm(checksum crypto.SignerOpts) string {
@@ -313,106 +246,4 @@ func FindTlogEntry(ctx context.Context, rekorClient *client.Rekor,
 	}
 
 	return results, nil
-}
-
-// VerifyTLogEntryOffline verifies a TLog entry against a map of trusted rekorPubKeys indexed
-// by log id.
-func VerifyTLogEntryOffline(ctx context.Context, e *models.LogEntryAnon, rekorPubKeys *TrustedTransparencyLogPubKeys, trustedMaterial root.TrustedMaterial) error {
-	if e.Verification == nil || e.Verification.InclusionProof == nil {
-		return errors.New("inclusion proof not provided")
-	}
-	if e.Verification.InclusionProof.RootHash == nil || e.Verification.InclusionProof.LogIndex == nil || e.Verification.InclusionProof.TreeSize == nil {
-		return errors.New("inclusion proof fields not provided")
-	}
-
-	if trustedMaterial == nil && (rekorPubKeys == nil || rekorPubKeys.Keys == nil) {
-		return errors.New("no trusted rekor public keys provided")
-	}
-
-	hashes := [][]byte{}
-	for _, h := range e.Verification.InclusionProof.Hashes {
-		hb, _ := hex.DecodeString(h)
-		hashes = append(hashes, hb)
-	}
-
-	rootHash, _ := hex.DecodeString(*e.Verification.InclusionProof.RootHash)
-	bodyStr, ok := e.Body.(string)
-	if !ok {
-		return fmt.Errorf("invalid body type: expected string, got %T", e.Body)
-	}
-	entryBytes, err := base64.StdEncoding.DecodeString(bodyStr)
-	if err != nil {
-		return err
-	}
-	leafHash := rfc6962.DefaultHasher.HashLeaf(entryBytes)
-
-	// Verify the inclusion proof.
-	if err := proof.VerifyInclusion(rfc6962.DefaultHasher, uint64(*e.Verification.InclusionProof.LogIndex), uint64(*e.Verification.InclusionProof.TreeSize),
-		leafHash, hashes, rootHash); err != nil {
-		return fmt.Errorf("verifying inclusion proof: %w", err)
-	}
-
-	// Verify rekor's signature over the SET.
-	if trustedMaterial != nil {
-		logID, err := hex.DecodeString(*e.LogID)
-		if err != nil {
-			return fmt.Errorf("decoding log ID: %w", err)
-		}
-		entry, err := tlog.NewEntry(entryBytes, *e.IntegratedTime, *e.LogIndex, logID, e.Verification.SignedEntryTimestamp, e.Verification.InclusionProof)
-		if err != nil {
-			return fmt.Errorf("converting tlog entry: %w", err)
-		}
-		if err := tlog.VerifySET(entry, trustedMaterial.RekorLogs()); err != nil {
-			return fmt.Errorf("verifying SET offline: %w", err)
-		}
-		return nil
-	}
-
-	// No trusted root available, so verify the SET with legacy TUF metadata:
-
-	payload := bundle.RekorPayload{
-		Body:           e.Body,
-		IntegratedTime: *e.IntegratedTime,
-		LogIndex:       *e.LogIndex,
-		LogID:          *e.LogID,
-	}
-
-	// Make sure all the rekorPubKeys are ecsda.PublicKeys
-	for k, v := range rekorPubKeys.Keys {
-		if _, ok := v.PubKey.(*ecdsa.PublicKey); !ok {
-			return fmt.Errorf("rekor Public key for LogID %s is not type ecdsa.PublicKey", k)
-		}
-	}
-
-	pubKey, ok := rekorPubKeys.Keys[payload.LogID]
-	if !ok {
-		return errors.New("rekor log public key not found for payload. Check your TUF root (see cosign initialize) or set a custom key with env var SIGSTORE_REKOR_PUBLIC_KEY")
-	}
-	err = VerifySET(payload, []byte(e.Verification.SignedEntryTimestamp), pubKey.PubKey.(*ecdsa.PublicKey))
-	if err != nil {
-		return fmt.Errorf("verifying signedEntryTimestamp: %w", err)
-	}
-	if pubKey.Status != tuf.Active {
-		ui.Infof(ctx, "Successfully verified Rekor entry using an expired verification key")
-	}
-	return nil
-}
-
-func NewTrustedTransparencyLogPubKeys() TrustedTransparencyLogPubKeys {
-	return TrustedTransparencyLogPubKeys{Keys: make(map[string]TransparencyLogPubKey, 0)}
-}
-
-// constructRekorPubkey returns a log ID and RekorPubKey from a given
-// byte-array representing the PEM-encoded Rekor key and a status.
-func (t *TrustedTransparencyLogPubKeys) AddTransparencyLogPubKey(pemBytes []byte, status tuf.StatusKind) error {
-	pubKey, err := cryptoutils.UnmarshalPEMToPublicKey(pemBytes)
-	if err != nil {
-		return err
-	}
-	keyID, err := GetTransparencyLogID(pubKey)
-	if err != nil {
-		return err
-	}
-	t.Keys[keyID] = TransparencyLogPubKey{PubKey: pubKey, Status: status}
-	return nil
 }

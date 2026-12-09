@@ -16,10 +16,6 @@ package cosign
 
 import (
 	"bytes"
-	"context"
-	"crypto"
-	"crypto/rand"
-	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
@@ -27,41 +23,14 @@ import (
 	"encoding/pem"
 	"strings"
 	"testing"
-	"time"
 
 	ttestdata "github.com/google/certificate-transparency-go/trillian/testdata"
 	"github.com/sigstore/rekor/pkg/generated/models"
-	rtypes "github.com/sigstore/rekor/pkg/types"
-	hashedrekord_v001 "github.com/sigstore/rekor/pkg/types/hashedrekord/v0.0.1"
-	"github.com/sigstore/sigstore/pkg/cryptoutils"
-	"github.com/sigstore/sigstore/pkg/signature"
-	"github.com/sigstore/sigstore/pkg/tuf"
 )
 
 var (
 	demoLogID = [32]byte{19, 56, 222, 93, 229, 36, 102, 128, 227, 214, 3, 121, 93, 175, 126, 236, 97, 217, 34, 32, 40, 233, 98, 27, 46, 179, 164, 251, 84, 10, 60, 57}
 )
-
-func TestGetRekorPubKeys(t *testing.T) {
-	t.Setenv("TUF_ROOT", t.TempDir())
-	keys, err := GetRekorPubs(context.Background())
-	if err != nil {
-		t.Fatalf("Unexpected error calling GetRekorPubs, expected nil: %v", err)
-	}
-	if len(keys.Keys) == 0 {
-		t.Errorf("expected 1 or more keys, got 0")
-	}
-	// check that the mapping of key digest to key is correct
-	for logID, key := range keys.Keys {
-		expectedLogID, err := GetTransparencyLogID(key.PubKey)
-		if err != nil {
-			t.Fatalf("unexpected error generated log ID: %v", err)
-		}
-		if logID != expectedLogID {
-			t.Fatalf("key digests are not equal")
-		}
-	}
-}
 
 func TestGetCTLogID(t *testing.T) {
 	block, _ := pem.Decode([]byte(ttestdata.DemoPublicKey))
@@ -77,87 +46,6 @@ func TestGetCTLogID(t *testing.T) {
 
 	if want := hex.EncodeToString(demoLogID[:]); got != want {
 		t.Errorf("logID: \n%v want \n%v", got, want)
-	}
-}
-
-func TestVerifyTLogEntryOfflineFailsWithInvalidPublicKey(t *testing.T) {
-	// Then try to validate with keys that are not ecdsa.PublicKey and should
-	// fail.
-	var rsaPrivKey crypto.PrivateKey
-	rsaPrivKey, err := rsa.GenerateKey(rand.Reader, 4096)
-	if err != nil {
-		t.Fatalf("Unable to create RSA test key: %v", err)
-	}
-	var signer crypto.Signer
-	var ok bool
-	if signer, ok = rsaPrivKey.(crypto.Signer); !ok {
-		t.Fatalf("Unable to create signer out of RSA test key: %v", err)
-	}
-	rsaPEM, err := cryptoutils.MarshalPublicKeyToPEM(signer.Public())
-	if err != nil {
-		t.Fatalf("Unable to marshal RSA test key: %v", err)
-	}
-	rekorPubKeys := NewTrustedTransparencyLogPubKeys()
-	if err = rekorPubKeys.AddTransparencyLogPubKey(rsaPEM, tuf.Active); err != nil {
-		t.Fatalf("failed to add RSA key to transparency log public keys: %v", err)
-	}
-
-	// generate a valid log entry with valid inclusion proof
-	sigSigner, err := signature.LoadRSAPKCS1v15Signer(rsaPrivKey.(*rsa.PrivateKey), crypto.SHA256)
-	if err != nil {
-		t.Fatalf("Unable to load RSA signer")
-	}
-	ctx := context.Background()
-	blob := []byte("foo")
-	blobSignature, err := sigSigner.SignMessage(bytes.NewReader(blob))
-	if err != nil {
-		t.Fatal(err)
-	}
-	logID := calculateLogID(t, signer.Public())
-	payloadHash := sha256.Sum256(blob)
-	artifactProperties := rtypes.ArtifactProperties{
-		ArtifactHash:   hex.EncodeToString(payloadHash[:]),
-		SignatureBytes: blobSignature,
-		PublicKeyBytes: [][]byte{rsaPEM},
-		PKIFormat:      "x509",
-	}
-	entryProps, err := hashedrekord_v001.V001Entry{}.CreateFromArtifactProperties(ctx, artifactProperties)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rekorEntry, err := rtypes.UnmarshalEntry(entryProps)
-	if err != nil {
-		t.Fatal(err)
-	}
-	canonicalEntry, err := rekorEntry.Canonicalize(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lea := &models.LogEntryAnon{
-		Body:           base64.StdEncoding.EncodeToString(canonicalEntry),
-		LogIndex:       new(int64(0)),
-		LogID:          new(logID),
-		IntegratedTime: new(time.Now().Unix()),
-	}
-	entryUUID, err := ComputeLeafHash(lea)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lea.Verification = &models.LogEntryAnonVerification{
-		InclusionProof: &models.InclusionProof{
-			LogIndex: new(int64(0)),
-			TreeSize: new(int64(1)),
-			RootHash: new(hex.EncodeToString(entryUUID)),
-			Hashes:   []string{},
-		},
-	}
-
-	err = VerifyTLogEntryOffline(ctx, lea, &rekorPubKeys, nil)
-	if err == nil {
-		t.Fatal("Wanted error got none")
-	}
-	if !strings.Contains(err.Error(), "is not type ecdsa.PublicKey") {
-		t.Fatalf("Did not get expected error message, wanted 'is not type ecdsa.PublicKey' got: %v", err)
 	}
 }
 
@@ -215,98 +103,6 @@ func TestComputeLeafHash(t *testing.T) {
 			}
 			if !bytes.Equal(got, tt.wantHash) {
 				t.Fatalf("unexpected hash")
-			}
-		})
-	}
-}
-
-func TestVerifyTLogEntryOfflineRejectsMalformedEntryWithoutPanic(t *testing.T) {
-	t.Setenv("TUF_ROOT", t.TempDir())
-
-	ctx := context.Background()
-	rekorPubKeys := NewTrustedTransparencyLogPubKeys()
-	rekorPubKeys.Keys = map[string]TransparencyLogPubKey{}
-
-	tests := []struct {
-		name string
-		lea  *models.LogEntryAnon
-	}{
-		{
-			name: "nil root hash",
-			lea: &models.LogEntryAnon{
-				Body:           "",
-				LogIndex:       new(int64(0)),
-				LogID:          new(""),
-				IntegratedTime: new(time.Now().Unix()),
-				Verification: &models.LogEntryAnonVerification{
-					InclusionProof: &models.InclusionProof{
-						LogIndex: new(int64(0)),
-						TreeSize: new(int64(1)),
-						RootHash: nil,
-					},
-				},
-			},
-		},
-		{
-			name: "nil log index",
-			lea: &models.LogEntryAnon{
-				Body:           "",
-				LogIndex:       new(int64(0)),
-				LogID:          new(""),
-				IntegratedTime: new(time.Now().Unix()),
-				Verification: &models.LogEntryAnonVerification{
-					InclusionProof: &models.InclusionProof{
-						LogIndex: nil,
-						TreeSize: new(int64(1)),
-						RootHash: new(""),
-					},
-				},
-			},
-		},
-		{
-			name: "nil tree size",
-			lea: &models.LogEntryAnon{
-				Body:           "",
-				LogIndex:       new(int64(0)),
-				LogID:          new(""),
-				IntegratedTime: new(time.Now().Unix()),
-				Verification: &models.LogEntryAnonVerification{
-					InclusionProof: &models.InclusionProof{
-						LogIndex: new(int64(0)),
-						TreeSize: nil,
-						RootHash: new(""),
-					},
-				},
-			},
-		},
-		{
-			name: "non-string body",
-			lea: &models.LogEntryAnon{
-				Body:           []byte("not a string"),
-				LogIndex:       new(int64(0)),
-				LogID:          new(""),
-				IntegratedTime: new(time.Now().Unix()),
-				Verification: &models.LogEntryAnonVerification{
-					InclusionProof: &models.InclusionProof{
-						LogIndex: new(int64(0)),
-						TreeSize: new(int64(1)),
-						RootHash: new(""),
-					},
-				},
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			defer func() {
-				if r := recover(); r != nil {
-					t.Fatalf("unexpected panic: %v", r)
-				}
-			}()
-
-			if err := VerifyTLogEntryOffline(ctx, tt.lea, &rekorPubKeys, nil); err == nil {
-				t.Fatalf("expected error, got nil")
 			}
 		})
 	}
