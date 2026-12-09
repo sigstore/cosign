@@ -48,7 +48,7 @@ type KeyOpts struct {
 	// Fulcio. Valid values are normal, device, token, and client_credentials.
 	FulcioAuthFlow string
 
-	// TrustedMaterial contains trusted metadata for all Sigstore services. It is exclusive with RekorPubKeys, RootCerts, IntermediateCerts, CTLogPubKeys, and the TSA* cert fields.
+	// TrustedMaterial contains trusted metadata for all Sigstore services.
 	TrustedMaterial root.TrustedMaterial
 
 	// SigningConfig contains the list of service URLs for Sigstore services.

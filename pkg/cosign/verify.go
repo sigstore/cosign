@@ -17,14 +17,9 @@ package cosign
 import (
 	"bytes"
 	"context"
-	"crypto"
-	"crypto/ecdsa"
-	"crypto/sha256"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"net/http"
@@ -35,8 +30,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cyberphone/json-canonicalization/go/src/webpki.org/jsoncanonicalizer"
-	"github.com/go-openapi/runtime"
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	ggcrlayout "github.com/google/go-containerregistry/pkg/v1/layout"
@@ -44,28 +37,18 @@ import (
 	"github.com/nozzle/throttler"
 	"github.com/sigstore/cosign/v4/internal/pkg/cosign"
 	"github.com/sigstore/cosign/v4/internal/ui"
-	cbundle "github.com/sigstore/cosign/v4/pkg/cosign/bundle"
 	"github.com/sigstore/cosign/v4/pkg/oci"
 	ociremote "github.com/sigstore/cosign/v4/pkg/oci/remote"
 	"github.com/sigstore/cosign/v4/pkg/oci/static"
 	"github.com/sigstore/cosign/v4/pkg/types"
 	protobundle "github.com/sigstore/protobuf-specs/gen/pb-go/bundle/v1"
 	"github.com/sigstore/rekor/pkg/generated/client"
-	"github.com/sigstore/rekor/pkg/generated/models"
-	rekor_types "github.com/sigstore/rekor/pkg/types"
-	dsse_v001 "github.com/sigstore/rekor/pkg/types/dsse/v0.0.1"
-	hashedrekord_v001 "github.com/sigstore/rekor/pkg/types/hashedrekord/v0.0.1"
-	intoto_v001 "github.com/sigstore/rekor/pkg/types/intoto/v0.0.1"
-	intoto_v002 "github.com/sigstore/rekor/pkg/types/intoto/v0.0.2"
-	rekord_v001 "github.com/sigstore/rekor/pkg/types/rekord/v0.0.1"
 	sgbundle "github.com/sigstore/sigstore-go/pkg/bundle"
 	"github.com/sigstore/sigstore-go/pkg/fulcio/certificate"
 	"github.com/sigstore/sigstore-go/pkg/root"
-	"github.com/sigstore/sigstore-go/pkg/tlog"
 	"github.com/sigstore/sigstore-go/pkg/verify"
 	"github.com/sigstore/sigstore/pkg/cryptoutils"
 	"github.com/sigstore/sigstore/pkg/signature"
-	"github.com/sigstore/sigstore/pkg/tuf"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
@@ -90,17 +73,11 @@ type CheckOpts struct {
 	// ClaimVerifier, if provided, verifies claims present in the oci.Signature.
 	ClaimVerifier func(sig oci.Signature, imageDigest v1.Hash, annotations map[string]any) error
 
-	// TrustedMaterial contains trusted metadata for all Sigstore services. It is exclusive with RekorPubKeys, RootCerts, IntermediateCerts, CTLogPubKeys, and the TSA* cert fields.
+	// TrustedMaterial contains trusted metadata for all Sigstore services.
 	TrustedMaterial root.TrustedMaterial
 
 	// RekorClient, if set, is used to make online tlog calls use to verify signatures and public keys.
 	RekorClient *client.Rekor
-	// RekorPubKeys, if set, is used to validate signatures on log entries from
-	// Rekor. It is a map from LogID to crypto.PublicKey. LogID is
-	// derived from the PublicKey (see RFC 6962 S3.2).
-	// Note that even though the type is of crypto.PublicKey, Rekor only allows
-	// for ecdsa.PublicKey: https://github.com/sigstore/cosign/issues/2540
-	RekorPubKeys *TrustedTransparencyLogPubKeys
 
 	// SigVerifier is used to verify signatures.
 	SigVerifier signature.Verifier
@@ -403,30 +380,6 @@ func validateCertExtensions(ce CertExtensions, co *CheckOpts) error {
 	return nil
 }
 
-func keyBytes(sig oci.Signature, co *CheckOpts) ([]byte, error) {
-	cert, err := sig.Cert()
-	if err != nil {
-		return nil, err
-	}
-	var pub crypto.PublicKey
-	if co.SigVerifier != nil {
-		pub, err = co.SigVerifier.PublicKey(co.PKOpts...)
-		if err != nil {
-			return nil, err
-		}
-	}
-	if cert != nil && co.SigVerifier != nil {
-		if err := cryptoutils.EqualKeys(cert.PublicKey, pub); err != nil {
-			return nil, fmt.Errorf("both public key and certificate were provided but did not match")
-		}
-	}
-
-	if cert != nil {
-		return cryptoutils.MarshalCertificateToPEM(cert)
-	}
-	return cryptoutils.MarshalPublicKeyToPEM(pub)
-}
-
 // VerifyImageAttestations does all the main cosign checks in a loop, returning the verified attestations.
 // If there were no valid attestations, we return an error.
 func VerifyImageAttestations(ctx context.Context, signedImgRef name.Reference, co *CheckOpts, nameOpts ...name.Option) (checkedAttestations []oci.Signature, bundleVerified bool, err error) {
@@ -479,285 +432,6 @@ func CheckExpiry(cert *x509.Certificate, issuingChain []*x509.Certificate, it ti
 				fmt.Errorf("issuing CA certificate was issued after observed time: %s is after %s",
 					ft(c.NotBefore), ft(it)),
 			}
-		}
-	}
-	return nil
-}
-
-// This verifies an offline bundle contained in the sig against the trusted
-// Rekor publicKeys.
-func VerifyBundle(sig oci.Signature, co *CheckOpts) (bool, error) {
-	bundle, err := sig.Bundle()
-	if err != nil {
-		return false, err
-	} else if bundle == nil {
-		return false, nil
-	}
-
-	if co.TrustedMaterial == nil && (co.RekorPubKeys == nil || co.RekorPubKeys.Keys == nil) {
-		return false, errors.New("no trusted rekor public keys provided")
-	}
-
-	bundleBody, ok := bundle.Payload.Body.(string)
-	if !ok {
-		return false, errors.New("bundle payload body is not a string")
-	}
-
-	if err := compareSigs(bundleBody, sig); err != nil {
-		return false, err
-	}
-
-	if err := comparePublicKey(bundleBody, sig, co); err != nil {
-		return false, err
-	}
-
-	payload, err := sig.Payload()
-	if err != nil {
-		return false, fmt.Errorf("reading payload: %w", err)
-	}
-	signature, err := sig.Base64Signature()
-	if err != nil {
-		return false, fmt.Errorf("reading base64signature: %w", err)
-	}
-
-	alg, bundlehash, err := bundleHash(bundleBody, signature)
-	if err != nil {
-		return false, fmt.Errorf("computing bundle hash: %w", err)
-	}
-	h := sha256.Sum256(payload)
-	payloadHash := hex.EncodeToString(h[:])
-
-	if alg != "sha256" {
-		return false, fmt.Errorf("unexpected algorithm: %q", alg)
-	} else if bundlehash != payloadHash {
-		return false, fmt.Errorf("matching bundle to payload: bundle=%q, payload=%q", bundlehash, payloadHash)
-	}
-
-	if co.TrustedMaterial != nil {
-		payload := bundle.Payload
-		logID, err := hex.DecodeString(payload.LogID)
-		if err != nil {
-			return false, fmt.Errorf("decoding log ID: %w", err)
-		}
-		body, _ := base64.StdEncoding.DecodeString(bundleBody)
-		entry, err := tlog.NewEntry(body, payload.IntegratedTime, payload.LogIndex, logID, bundle.SignedEntryTimestamp, nil)
-		if err != nil {
-			return false, fmt.Errorf("converting tlog entry: %w", err)
-		}
-		if err := tlog.VerifySET(entry, co.TrustedMaterial.RekorLogs()); err != nil {
-			return false, fmt.Errorf("verifying bundle with trusted root: %w", err)
-		}
-
-		return true, nil
-	}
-	// Make sure all the rekorPubKeys are ecsda.PublicKeys
-	for k, v := range co.RekorPubKeys.Keys {
-		if _, ok := v.PubKey.(*ecdsa.PublicKey); !ok {
-			return false, fmt.Errorf("rekor Public key for LogID %s is not type ecdsa.PublicKey", k)
-		}
-	}
-
-	pubKey, ok := co.RekorPubKeys.Keys[bundle.Payload.LogID]
-	if !ok {
-		return false, &VerificationFailure{
-			fmt.Errorf("verifying bundle: rekor log public key not found for payload"),
-		}
-	}
-	err = VerifySET(bundle.Payload, bundle.SignedEntryTimestamp, pubKey.PubKey.(*ecdsa.PublicKey))
-	if err != nil {
-		return false, err
-	}
-	if pubKey.Status != tuf.Active {
-		fmt.Fprintf(os.Stderr, "**Info** Successfully verified Rekor entry using an expired verification key\n")
-	}
-
-	return true, nil
-}
-
-// compare bundle signature to the signature we are verifying
-func compareSigs(bundleBody string, sig oci.Signature) error {
-	// TODO(nsmith5): modify function signature to make it more clear _why_
-	// we've returned nil (there are several reasons possible here).
-	actualSig, err := sig.Base64Signature()
-	if err != nil {
-		return fmt.Errorf("base64 signature: %w", err)
-	}
-	if actualSig == "" {
-		// NB: empty sig means this is an attestation
-		return nil
-	}
-	bundleSignature, err := bundleSig(bundleBody)
-	if err != nil {
-		return fmt.Errorf("failed to extract signature from bundle: %w", err)
-	}
-	if bundleSignature == "" {
-		return nil
-	}
-	if bundleSignature != actualSig {
-		return &VerificationFailure{
-			fmt.Errorf("signature in bundle does not match signature being verified"),
-		}
-	}
-	return nil
-}
-
-func comparePublicKey(bundleBody string, sig oci.Signature, co *CheckOpts) error {
-	pemBytes, err := keyBytes(sig, co)
-	if err != nil {
-		return err
-	}
-
-	bundleKey, err := bundleKey(bundleBody)
-	if err != nil {
-		return fmt.Errorf("failed to extract key from bundle: %w", err)
-	}
-
-	decodeSecond, err := base64.StdEncoding.DecodeString(bundleKey)
-	if err != nil {
-		return fmt.Errorf("decoding base64 string %s", bundleKey)
-	}
-
-	// Compare the PEM bytes, to ignore spurious newlines in the public key bytes.
-	pemFirst, rest := pem.Decode(pemBytes)
-	if len(rest) > 0 {
-		return fmt.Errorf("unexpected PEM block: %s", rest)
-	}
-	pemSecond, rest := pem.Decode(decodeSecond)
-	if len(rest) > 0 {
-		return fmt.Errorf("unexpected PEM block: %s", rest)
-	}
-
-	if !bytes.Equal(pemFirst.Bytes, pemSecond.Bytes) {
-		return fmt.Errorf("comparing public key PEMs, expected %s, got %s",
-			pemBytes, decodeSecond)
-	}
-
-	return nil
-}
-
-func extractEntryImpl(bundleBody string) (rekor_types.EntryImpl, error) {
-	pe, err := models.UnmarshalProposedEntry(base64.NewDecoder(base64.StdEncoding, strings.NewReader(bundleBody)), runtime.JSONConsumer())
-	if err != nil {
-		return nil, err
-	}
-
-	return rekor_types.UnmarshalEntry(pe)
-}
-
-func hashFields(algorithm, value *string) (string, string, error) {
-	if algorithm == nil || value == nil {
-		return "", "", errors.New("bundle entry hash is missing its algorithm or value")
-	}
-	return *algorithm, *value, nil
-}
-
-func bundleHash(bundleBody, _ string) (string, string, error) {
-	ei, err := extractEntryImpl(bundleBody)
-	if err != nil {
-		return "", "", err
-	}
-
-	// The Rekor models mark these hash fields required, but each entry type's
-	// own validation decides what is enforced, and some accept an entry that
-	// carries no hash at all.
-	switch entry := ei.(type) {
-	case *dsse_v001.V001Entry:
-		if h := entry.DSSEObj.EnvelopeHash; h != nil {
-			return hashFields(h.Algorithm, h.Value)
-		}
-	case *hashedrekord_v001.V001Entry:
-		if d := entry.HashedRekordObj.Data; d != nil && d.Hash != nil {
-			return hashFields(d.Hash.Algorithm, d.Hash.Value)
-		}
-	case *intoto_v001.V001Entry:
-		if c := entry.IntotoObj.Content; c != nil && c.Hash != nil {
-			return hashFields(c.Hash.Algorithm, c.Hash.Value)
-		}
-	case *intoto_v002.V002Entry:
-		if c := entry.IntotoObj.Content; c != nil && c.Hash != nil {
-			return hashFields(c.Hash.Algorithm, c.Hash.Value)
-		}
-	case *rekord_v001.V001Entry:
-		if d := entry.RekordObj.Data; d != nil && d.Hash != nil {
-			return hashFields(d.Hash.Algorithm, d.Hash.Value)
-		}
-	default:
-		return "", "", errors.New("unsupported type")
-	}
-	return "", "", errors.New("no hash found in bundle entry")
-}
-
-// bundleSig extracts the signature from the rekor bundle body
-func bundleSig(bundleBody string) (string, error) {
-	ei, err := extractEntryImpl(bundleBody)
-	if err != nil {
-		return "", err
-	}
-
-	switch entry := ei.(type) {
-	case *dsse_v001.V001Entry:
-		if len(entry.DSSEObj.Signatures) > 1 {
-			return "", errors.New("multiple signatures on DSSE envelopes are not currently supported")
-		}
-		return *entry.DSSEObj.Signatures[0].Signature, nil
-	case *hashedrekord_v001.V001Entry:
-		return entry.HashedRekordObj.Signature.Content.String(), nil
-	case *intoto_v002.V002Entry:
-		if len(entry.IntotoObj.Content.Envelope.Signatures) > 1 {
-			return "", errors.New("multiple signatures on DSSE envelopes are not currently supported")
-		}
-		return entry.IntotoObj.Content.Envelope.Signatures[0].Sig.String(), nil
-	case *rekord_v001.V001Entry:
-		return entry.RekordObj.Signature.Content.String(), nil
-	default:
-		return "", errors.New("unsupported type")
-	}
-}
-
-// bundleKey extracts the key from the rekor bundle body
-func bundleKey(bundleBody string) (string, error) {
-	ei, err := extractEntryImpl(bundleBody)
-	if err != nil {
-		return "", err
-	}
-
-	switch entry := ei.(type) {
-	case *dsse_v001.V001Entry:
-		if len(entry.DSSEObj.Signatures) > 1 {
-			return "", errors.New("multiple signatures on DSSE envelopes are not currently supported")
-		}
-		return entry.DSSEObj.Signatures[0].Verifier.String(), nil
-	case *hashedrekord_v001.V001Entry:
-		return entry.HashedRekordObj.Signature.PublicKey.Content.String(), nil
-	case *intoto_v001.V001Entry:
-		return entry.IntotoObj.PublicKey.String(), nil
-	case *intoto_v002.V002Entry:
-		if len(entry.IntotoObj.Content.Envelope.Signatures) > 1 {
-			return "", errors.New("multiple signatures on DSSE envelopes are not currently supported")
-		}
-		return entry.IntotoObj.Content.Envelope.Signatures[0].PublicKey.String(), nil
-	case *rekord_v001.V001Entry:
-		return entry.RekordObj.Signature.PublicKey.Content.String(), nil
-	default:
-		return "", errors.New("unsupported type")
-	}
-}
-
-func VerifySET(bundlePayload cbundle.RekorPayload, signature []byte, pub *ecdsa.PublicKey) error {
-	contents, err := json.Marshal(bundlePayload)
-	if err != nil {
-		return fmt.Errorf("marshaling: %w", err)
-	}
-	canonicalized, err := jsoncanonicalizer.Transform(contents)
-	if err != nil {
-		return fmt.Errorf("canonicalizing: %w", err)
-	}
-
-	// verify the SET against the public key
-	hash := sha256.Sum256(canonicalized)
-	if !ecdsa.VerifyASN1(pub, hash[:], signature) {
-		return &VerificationFailure{
-			fmt.Errorf("unable to verify SET"),
 		}
 	}
 	return nil

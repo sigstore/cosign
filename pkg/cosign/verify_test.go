@@ -17,19 +17,14 @@ package cosign
 import (
 	"bytes"
 	"crypto"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
-	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
@@ -46,7 +41,6 @@ import (
 	"github.com/sigstore/cosign/v4/pkg/oci/signed"
 	"github.com/sigstore/cosign/v4/pkg/oci/static"
 	"github.com/sigstore/cosign/v4/pkg/types"
-	"github.com/sigstore/sigstore/pkg/cryptoutils"
 	"github.com/sigstore/sigstore/pkg/signature"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -68,43 +62,6 @@ func (m *mockVerifier) VerifySignature(signature, message io.Reader, opts ...sig
 }
 
 var _ signature.Verifier = (*mockVerifier)(nil)
-
-func TestCompareSigs(t *testing.T) {
-	// TODO(nsmith5): Add test cases for invalid signature, missing signature etc
-	tests := []struct {
-		description string
-		b64sig      string
-		bundleBody  string
-		shouldErr   bool
-	}{
-		{
-			description: "sigs match",
-			b64sig:      "MEQCIDO3XHbLovPWK+bk8ItCig2cwlr/8MXbLvz3UFzxMGIMAiA1lqdM9IqqUvCUqzOjufTq3sKU3qSn7R5tPqPz0ddNwQ==",
-			bundleBody:  `eyJhcGlWZXJzaW9uIjoiMC4wLjEiLCJraW5kIjoiaGFzaGVkcmVrb3JkIiwic3BlYyI6eyJkYXRhIjp7Imhhc2giOnsiYWxnb3JpdGhtIjoic2hhMjU2IiwidmFsdWUiOiIzODE1MmQxZGQzMjZhZjQwNWY4OTlkYmNjMmNlMzUwYjVmMTZkNDVkZjdmMjNjNDg4ZjQ4NTBhZmExY2Q4NmQxIn19LCJzaWduYXR1cmUiOnsiY29udGVudCI6Ik1FUUNJRE8zWEhiTG92UFdLK2JrOEl0Q2lnMmN3bHIvOE1YYkx2ejNVRnp4TUdJTUFpQTFscWRNOUlxcVV2Q1Vxek9qdWZUcTNzS1UzcVNuN1I1dFBxUHowZGROd1E9PSIsInB1YmxpY0tleSI6eyJjb250ZW50IjoiTFMwdExTMUNSVWRKVGlCUVZVSk1TVU1nUzBWWkxTMHRMUzBLVFVacmQwVjNXVWhMYjFwSmVtb3dRMEZSV1VsTGIxcEplbW93UkVGUlkwUlJaMEZGVUN0RVIyb3ZXWFV4VG5vd01XVjVSV2hVZDNRMlQya3hXV3BGWXdwSloxRldjRlZTTjB0bUwwSm1hVk16Y1ZReFVHd3dkbGh3ZUZwNVMyWkpSMHMyZWxoQ04ybE5aV3RFVTA1M1dHWldPSEpKYUdaMmRrOW5QVDBLTFMwdExTMUZUa1FnVUZWQ1RFbERJRXRGV1MwdExTMHRDZz09In19fX0=`,
-		},
-		{
-			description: "sigs don't match",
-			b64sig:      "bm9wZQo=",
-			bundleBody:  `eyJhcGlWZXJzaW9uIjoiMC4wLjEiLCJraW5kIjoiaGFzaGVkcmVrb3JkIiwic3BlYyI6eyJkYXRhIjp7Imhhc2giOnsiYWxnb3JpdGhtIjoic2hhMjU2IiwidmFsdWUiOiIzODE1MmQxZGQzMjZhZjQwNWY4OTlkYmNjMmNlMzUwYjVmMTZkNDVkZjdmMjNjNDg4ZjQ4NTBhZmExY2Q4NmQxIn19LCJzaWduYXR1cmUiOnsiY29udGVudCI6Ik1FUUNJRE8zWEhiTG92UFdLK2JrOEl0Q2lnMmN3bHIvOE1YYkx2ejNVRnp4TUdJTUFpQTFscWRNOUlxcVV2Q1Vxek9qdWZUcTNzS1UzcVNuN1I1dFBxUHowZGROd1E9PSIsInB1YmxpY0tleSI6eyJjb250ZW50IjoiTFMwdExTMUNSVWRKVGlCUVZVSk1TVU1nUzBWWkxTMHRMUzBLVFVacmQwVjNXVWhMYjFwSmVtb3dRMEZSV1VsTGIxcEplbW93UkVGUlkwUlJaMEZGVUN0RVIyb3ZXWFV4VG5vd01XVjVSV2hVZDNRMlQya3hXV3BGWXdwSloxRldjRlZTTjB0bUwwSm1hVk16Y1ZReFVHd3dkbGh3ZUZwNVMyWkpSMHMyZWxoQ04ybE5aV3RFVTA1M1dHWldPSEpKYUdaMmRrOW5QVDBLTFMwdExTMUZUa1FnVUZWQ1RFbERJRXRGV1MwdExTMHRDZz09In19fX0=`,
-			shouldErr:   true,
-		},
-	}
-	for _, test := range tests {
-		t.Run(test.description, func(t *testing.T) {
-			sig, err := static.NewSignature([]byte("payload"), test.b64sig)
-			if err != nil {
-				t.Fatalf("failed to create static signature: %v", err)
-			}
-			err = compareSigs(test.bundleBody, sig)
-			if err == nil && test.shouldErr {
-				t.Fatal("test should have errored")
-			}
-			if err != nil && !test.shouldErr {
-				t.Fatal(err)
-			}
-		})
-	}
-}
 
 func TestTrustedCertSuccess(t *testing.T) {
 	rootCert, rootKey, _ := test.GenerateRootCa()
@@ -157,14 +114,6 @@ func TestTrustedCertSuccessChainFromRoot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error verifying certificate, got %v", err)
 	}
-}
-
-// calculateLogID generates a SHA-256 hash of the given public key and returns it as a hexadecimal string.
-func calculateLogID(t *testing.T, pub crypto.PublicKey) string {
-	pubBytes, err := x509.MarshalPKIXPublicKey(pub)
-	require.NoError(t, err, "error marshalling public key")
-	digest := sha256.Sum256(pubBytes)
-	return hex.EncodeToString(digest[:])
 }
 
 func TestHasLocalBundles_V2Signatures(t *testing.T) {
@@ -691,169 +640,6 @@ func TestGetLocalBundles_InvalidPath(t *testing.T) {
 	require.Error(t, err)
 	assert.Nil(t, hash)
 	assert.Nil(t, bundles)
-}
-func TestBundleHash(t *testing.T) {
-	sv, _, err := signature.NewECDSASignerVerifier(elliptic.P256(), rand.Reader, crypto.SHA256)
-	if err != nil {
-		t.Fatalf("creating signer: %v", err)
-	}
-	pemBytes, _ := cryptoutils.MarshalPublicKeyToPEM(sv.Public())
-	b64key := base64.StdEncoding.EncodeToString(pemBytes)
-
-	payload := []byte{1, 2, 3, 4}
-	digest := sha256.Sum256(payload)
-	value := hex.EncodeToString(digest[:])
-	sig, err := sv.SignMessage(bytes.NewReader(payload))
-	if err != nil {
-		t.Fatalf("signing: %v", err)
-	}
-	b64sig := base64.StdEncoding.EncodeToString(sig)
-	hash := fmt.Sprintf(`{"algorithm":"sha256","value":%q}`, value)
-
-	tests := []struct {
-		name string
-		body string
-	}{{
-		name: "dsse v0.0.1",
-		body: fmt.Sprintf(`{"apiVersion":"0.0.1","kind":"dsse","spec":{"envelopeHash":%s,"payloadHash":%s,"signatures":[{"signature":%q,"verifier":%q}]}}`,
-			hash, hash, b64sig, b64key),
-	}, {
-		name: "hashedrekord v0.0.1",
-		body: fmt.Sprintf(`{"apiVersion":"0.0.1","kind":"hashedrekord","spec":{"data":{"hash":%s},"signature":{"content":%q,"publicKey":{"content":%q}}}}`,
-			hash, b64sig, b64key),
-	}, {
-		name: "intoto v0.0.1",
-		body: fmt.Sprintf(`{"apiVersion":"0.0.1","kind":"intoto","spec":{"content":{"hash":%s,"payloadHash":%s},"publicKey":%q}}`,
-			hash, hash, b64key),
-	}, {
-		name: "intoto v0.0.2",
-		body: fmt.Sprintf(`{"apiVersion":"0.0.2","kind":"intoto","spec":{"content":{"envelope":{"payloadType":"application/vnd.in-toto+json","payload":"","signatures":[{"publicKey":%q,"sig":%q}]},"hash":%s}}}`,
-			b64key, b64sig, hash),
-	}, {
-		name: "rekord v0.0.1",
-		body: fmt.Sprintf(`{"apiVersion":"0.0.1","kind":"rekord","spec":{"data":{"hash":%s},"signature":{"format":"x509","content":%q,"publicKey":{"content":%q}}}}`,
-			hash, b64sig, b64key),
-	}}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			alg, val, err := bundleHash(base64.StdEncoding.EncodeToString([]byte(tt.body)), "")
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if alg != "sha256" || val != value {
-				t.Errorf("got %s:%s, want sha256:%s", alg, val, value)
-			}
-		})
-	}
-}
-
-func TestBundleHashWithMissingHash(t *testing.T) {
-	sv, _, err := signature.NewECDSASignerVerifier(elliptic.P256(), rand.Reader, crypto.SHA256)
-	if err != nil {
-		t.Fatalf("creating signer: %v", err)
-	}
-	pemBytes, _ := cryptoutils.MarshalPublicKeyToPEM(sv.Public())
-	b64key := base64.StdEncoding.EncodeToString(pemBytes)
-	value := strings.Repeat("0", 64)
-	payloadHash := fmt.Sprintf(`{"algorithm":"sha256","value":%q}`, value)
-
-	rekord := func(hash string) string {
-		return fmt.Sprintf(`{"apiVersion":"0.0.1","kind":"rekord","spec":{"data":{"content":"YQ=="%s},"signature":{"format":"x509","content":"YQ==","publicKey":{"content":%q}}}}`,
-			hash, b64key)
-	}
-	intotoV002 := func(hash string) string {
-		return fmt.Sprintf(`{"apiVersion":"0.0.2","kind":"intoto","spec":{"content":{"envelope":{"payloadType":"application/vnd.in-toto+json","payload":"","signatures":[{"publicKey":%q,"sig":"YQ=="}]}%s}}}`,
-			b64key, hash)
-	}
-
-	// Only rekord v0.0.1 and intoto v0.0.2 accept an entry with no hash, and
-	// those reach bundleHash's own check. Rekor rejects every other case
-	// before the switch is reached. A hash object missing only its algorithm
-	// or value fails Rekor's validation for every entry type, so the
-	// hashFields error is covered by TestHashFields instead.
-	tests := []struct {
-		name    string
-		body    string
-		wantErr string
-	}{{
-		name:    "rekord v0.0.1 without data.hash",
-		body:    rekord(""),
-		wantErr: "no hash found in bundle entry",
-	}, {
-		name:    "intoto v0.0.2 without content.hash",
-		body:    intotoV002(""),
-		wantErr: "no hash found in bundle entry",
-	}, {
-		name: "rekord v0.0.1 without data.hash.value",
-		body: rekord(`,"hash":{"algorithm":"sha256"}`),
-	}, {
-		name: "rekord v0.0.1 without data.hash.algorithm",
-		body: rekord(fmt.Sprintf(`,"hash":{"value":%q}`, value)),
-	}, {
-		name: "intoto v0.0.2 without content.hash.value",
-		body: intotoV002(`,"hash":{"algorithm":"sha256"}`),
-	}, {
-		name: "intoto v0.0.2 without content.hash.algorithm",
-		body: intotoV002(fmt.Sprintf(`,"hash":{"value":%q}`, value)),
-	}, {
-		name: "dsse v0.0.1 without envelopeHash",
-		body: fmt.Sprintf(`{"apiVersion":"0.0.1","kind":"dsse","spec":{"payloadHash":%s,"signatures":[{"signature":"YQ==","verifier":%q}]}}`,
-			payloadHash, b64key),
-	}, {
-		name: "hashedrekord v0.0.1 without data.hash",
-		body: fmt.Sprintf(`{"apiVersion":"0.0.1","kind":"hashedrekord","spec":{"data":{},"signature":{"content":"YQ==","publicKey":{"content":%q}}}}`,
-			b64key),
-	}, {
-		name: "intoto v0.0.1 without content.hash",
-		body: fmt.Sprintf(`{"apiVersion":"0.0.1","kind":"intoto","spec":{"content":{"payloadHash":%s},"publicKey":%q}}`,
-			payloadHash, b64key),
-	}}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, _, err := bundleHash(base64.StdEncoding.EncodeToString([]byte(tt.body)), "")
-			if err == nil {
-				t.Fatal("expected an error, got none")
-			}
-			if !strings.Contains(err.Error(), tt.wantErr) {
-				t.Errorf("wanted %q, got: %v", tt.wantErr, err)
-			}
-		})
-	}
-}
-
-func TestHashFields(t *testing.T) {
-	algorithm, value := "sha256", strings.Repeat("0", 64)
-	tests := []struct {
-		name      string
-		algorithm *string
-		value     *string
-		wantErr   bool
-	}{
-		{name: "both set", algorithm: &algorithm, value: &value},
-		{name: "missing algorithm", value: &value, wantErr: true},
-		{name: "missing value", algorithm: &algorithm, wantErr: true},
-		{name: "missing both", wantErr: true},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			alg, val, err := hashFields(tt.algorithm, tt.value)
-			if tt.wantErr {
-				if err == nil {
-					t.Fatal("expected an error, got none")
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if alg != algorithm || val != value {
-				t.Errorf("got %s:%s, want %s:%s", alg, val, algorithm, value)
-			}
-		})
-	}
 }
 
 func TestGetLocalBundles_TamperedTargetManifestBlob(t *testing.T) {
