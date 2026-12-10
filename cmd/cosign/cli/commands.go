@@ -91,7 +91,6 @@ func New() *cobra.Command {
 	templates.SetCustomUsageFunc(cmd)
 
 	// Add sub-commands.
-	cmd.AddCommand(Attach())
 	cmd.AddCommand(Attest())
 	cmd.AddCommand(AttestBlob())
 	cmd.AddCommand(Bundle())

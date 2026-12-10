@@ -44,11 +44,6 @@ var privateKeyExts = []string{
 var publicKeyExts = []string{
 	"pub",
 }
-var sbomExts = []string{
-	"json",
-	"xml",
-	"spdx",
-}
 var signatureExts = []string{
 	"sig",
 }

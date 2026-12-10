@@ -84,7 +84,6 @@ func SBOMCmd(
 		return nil, fmt.Errorf("getting sbom attachment: %w", err)
 	}
 
-	// "attach sbom" attaches a single static.NewFile
 	sboms := make([]string, 0, 1)
 
 	mt, err := file.FileMediaType()
