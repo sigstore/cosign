@@ -22,6 +22,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/in-toto/in-toto-golang/in_toto"
+	slsa02 "github.com/in-toto/in-toto-golang/in_toto/slsa_provenance/v0.2"
 	"github.com/sigstore/cosign/v4/cmd/cosign/cli/options"
 	"github.com/sigstore/cosign/v4/pkg/cosign/attestation"
 	"github.com/sigstore/cosign/v4/pkg/oci"
@@ -97,6 +99,27 @@ func AttestationToPayloadJSON(_ context.Context, predicateType string, verifiedA
 	if statement.PredicateType != predicateURI {
 		// This is not the predicate we're looking for, so skip it.
 		return nil, statement.PredicateType, nil
+	}
+
+	// Validate typed predicate schemas without re-marshaling through legacy
+	// structs so that all in-toto statement, subject, and custom predicate
+	// fields are preserved consistently for aliases and canonical URIs.
+	switch predicateURI {
+	case in_toto.PredicateLinkV1:
+		var linkStatement in_toto.LinkStatement
+		if err := json.Unmarshal(decodedPayload, &linkStatement); err != nil {
+			return nil, statement.PredicateType, fmt.Errorf("unmarshaling LinkStatement: %w", err)
+		}
+	case slsa02.PredicateSLSAProvenance:
+		var slsaProvenanceStatement in_toto.ProvenanceStatementSLSA02
+		if err := json.Unmarshal(decodedPayload, &slsaProvenanceStatement); err != nil {
+			return nil, statement.PredicateType, fmt.Errorf("unmarshaling ProvenanceStatementSLSA02: %w", err)
+		}
+	case attestation.CosignVulnProvenanceV01:
+		var vulnStatement attestation.CosignVulnStatement
+		if err := json.Unmarshal(decodedPayload, &vulnStatement); err != nil {
+			return nil, statement.PredicateType, fmt.Errorf("unmarshaling CosignVulnStatement: %w", err)
+		}
 	}
 
 	payload, err := statement.MarshalJSON()
