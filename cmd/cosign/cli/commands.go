@@ -100,7 +100,6 @@ func New() *cobra.Command {
 	cmd.AddCommand(Tree())
 	cmd.AddCommand(Completion())
 	cmd.AddCommand(Copy())
-	cmd.AddCommand(Dockerfile())
 	cmd.AddCommand(Download())
 	cmd.AddCommand(Generate())
 	cmd.AddCommand(GenerateKeyPair())
