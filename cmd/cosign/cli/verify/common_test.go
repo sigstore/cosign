@@ -47,10 +47,6 @@ func setBrokenTrustedRootTUFEnv(t *testing.T) {
 	t.Setenv(env.VariableTUFRootDir.String(), t.TempDir())
 	t.Setenv(env.VariableTUFMirror.String(), "https://example.com/tuf")
 	t.Setenv(env.VariableTUFRootJSON.String(), filepath.Join(t.TempDir(), "missing-root.json"))
-	t.Setenv(env.VariableSigstoreCTLogPublicKeyFile.String(), "")
-	t.Setenv(env.VariableSigstoreRootFile.String(), "")
-	t.Setenv(env.VariableSigstoreRekorPublicKey.String(), "")
-	t.Setenv(env.VariableSigstoreTSACertificateFile.String(), "")
 }
 
 func TestVerifyOfflineWithKey(t *testing.T) {
