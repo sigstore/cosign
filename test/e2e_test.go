@@ -3802,7 +3802,10 @@ func TestDownloadSBOM(t *testing.T) {
 	must(err, t)
 	ref, err := name.ParseReference(imgName)
 	must(err, t)
-	dstRef, err := ociremote.SBOMTag(ref)
+	regOpts := options.RegistryOptions{}
+	remoteOpts, err := regOpts.ClientOpts(ctx)
+	must(err, t)
+	dstRef, err := ociremote.SBOMTag(ref, remoteOpts...)
 	must(err, t)
 	sbomImg, err := static.NewFile(want, static.WithLayerMediaType("spdx"))
 	must(err, t)
