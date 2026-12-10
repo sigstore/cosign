@@ -217,22 +217,6 @@ func (o *VerifyBlobOptions) AddFlags(cmd *cobra.Command) {
 	_ = cmd.MarkFlagRequired("bundle")
 }
 
-// VerifyDockerfileOptions is the top level wrapper for the `dockerfile verify` command.
-type VerifyDockerfileOptions struct {
-	VerifyOptions
-	BaseImageOnly bool
-}
-
-var _ Interface = (*VerifyDockerfileOptions)(nil)
-
-// AddFlags implements Interface
-func (o *VerifyDockerfileOptions) AddFlags(cmd *cobra.Command) {
-	o.VerifyOptions.AddFlags(cmd)
-
-	cmd.Flags().BoolVar(&o.BaseImageOnly, "base-image-only", false,
-		"only verify the base image (the last FROM image in the Dockerfile)")
-}
-
 // VerifyBlobAttestationOptions is the top level wrapper for the `verify-blob-attestation` command.
 type VerifyBlobAttestationOptions struct {
 	Key        string
