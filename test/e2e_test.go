@@ -3806,7 +3806,7 @@ func TestDownloadSBOM(t *testing.T) {
 	must(err, t)
 	sbomImg, err := static.NewFile(want, static.WithLayerMediaType("spdx"))
 	must(err, t)
-	must(remote.Write(dstRef, sbomImg), t)
+	must(remote.Write(dstRef, sbomImg, registryClientOpts(ctx)...), t)
 
 	sboms, err := download.SBOMCmd(ctx, options.RegistryOptions{}, options.SBOMDownloadOptions{}, imgName, &out)
 	if err != nil {
