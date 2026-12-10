@@ -369,6 +369,80 @@ func TestGenerateStatementMissingRequiredFields(t *testing.T) {
 	}
 }
 
+func TestGenerateStatementNilPredicateReader(t *testing.T) {
+	opts := GenerateOpts{
+		Type:   "custom",
+		Digest: "abcdef123456",
+		Repo:   "test-repo",
+	}
+
+	_, err := GenerateStatement(opts)
+	if err == nil {
+		t.Fatal("expected an error, got none")
+	}
+	if !strings.Contains(err.Error(), "predicate reader cannot be nil") {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+func TestGenerateStatementNullPredicate(t *testing.T) {
+	fixedTime := time.Date(2024, 3, 11, 10, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name     string
+		predType string
+		wantErr  bool
+	}{
+		{name: "openvex", predType: "openvex", wantErr: true},
+		{name: "cyclonedx", predType: "cyclonedx", wantErr: true},
+		{name: "spdxjson", predType: "spdxjson", wantErr: true},
+		{name: "custom URI", predType: "https://example.com/custom", wantErr: true},
+		{name: "link", predType: "link", wantErr: true},
+		// These types treat the predicate as raw bytes, so "null" is accepted
+		// as a string payload.
+		{name: "custom", predType: "custom", wantErr: false},
+		{name: "spdx", predType: "spdx", wantErr: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			opts := GenerateOpts{
+				Type:      tt.predType,
+				Predicate: strings.NewReader("null"),
+				Digest:    "abcdef123456",
+				Repo:      "test-repo",
+				Time:      func() time.Time { return fixedTime },
+			}
+
+			stmt, err := GenerateStatement(opts)
+			if tt.wantErr {
+				if err == nil {
+					t.Fatal("expected an error, got none")
+				}
+				if !strings.Contains(err.Error(), "predicate must be a JSON object, got null") {
+					t.Errorf("unexpected error: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			switch tt.predType {
+			case "custom":
+				data, ok := stmt.Predicate.AsMap()["Data"]
+				if !ok || data != "null" {
+					t.Errorf("expected Data to be the raw string \"null\", got %v", data)
+				}
+			case "spdx":
+				if stmt.LegacyPredicate == nil || *stmt.LegacyPredicate != "null" {
+					t.Errorf("expected LegacyPredicate to be the raw string \"null\", got %v", stmt.LegacyPredicate)
+				}
+			}
+		})
+	}
+}
+
 func normalizeJSON(t *testing.T, data []byte) map[string]any {
 	t.Helper()
 	var v map[string]any
