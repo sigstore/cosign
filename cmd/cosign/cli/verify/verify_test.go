@@ -320,7 +320,7 @@ func TestTransformOutputSuccess(t *testing.T) {
 	fmt.Println(dsseEnv)
 
 	name := "example.com/my/image"
-	out, err := transformOutput([]oci.Signature{sig}, name)
+	out, err := transformOutput([]oci.Signature{sig}, name, v1.Hash{Algorithm: "sha256", Hex: "deadbeef"})
 	if err != nil {
 		t.Fatalf("transformOutput returned error: %v", err)
 	}
@@ -342,6 +342,75 @@ func TestTransformOutputSuccess(t *testing.T) {
 	assert.Equal(t, "sha256:deadbeef", sci.Critical.Image.DockerManifestDigest, "digest mismatch")
 	assert.Equal(t, "https://sigstore.dev/cosign/sign/v1", sci.Critical.Type, "type mismatch")
 	assert.Equal(t, map[string]any{"foo": "bar"}, sci.Optional, "missing annotation")
+}
+
+func TestTransformOutputMultipleSubjects(t *testing.T) {
+	imageDigest := v1.Hash{Algorithm: "sha256", Hex: "bbbb"}
+	tests := []struct {
+		name            string
+		subjects        string
+		wantAnnotations map[string]any // nil means no output expected
+	}{
+		{
+			name: "verified image is not the first subject",
+			subjects: `[
+				{ "name": "other", "digest": { "sha256": "aaaa" }, "annotations": { "env": "dev" } },
+				{ "name": "image", "digest": { "sha256": "bbbb" }, "annotations": { "env": "prod" } }
+			]`,
+			wantAnnotations: map[string]any{"env": "prod"},
+		},
+		{
+			name:            "subject with multiple digest algorithms",
+			subjects:        `[{ "name": "image", "digest": { "sha512": "ffff", "sha256": "bbbb" }, "annotations": { "foo": "bar" } }]`,
+			wantAnnotations: map[string]any{"foo": "bar"},
+		},
+		{
+			name:     "no subject matches the verified image",
+			subjects: `[{ "name": "other", "digest": { "sha256": "aaaa" } }]`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stmt := fmt.Sprintf(`{
+			  "_type": "https://in-toto.io/Statement/v0.1",
+			  "subject": %s,
+			  "predicateType": "https://sigstore.dev/cosign/sign/v1"
+			}`, tt.subjects)
+			dsseEnv := fmt.Sprintf(`{
+			  "payloadType": "application/vnd.in-toto+json",
+			  "payload": "%s",
+			  "signatures": [{ "keyid": "test", "sig": "MAo=" }]
+			}`, base64.StdEncoding.EncodeToString([]byte(stmt)))
+			sig, err := static.NewSignature([]byte(dsseEnv), "")
+			if err != nil {
+				t.Fatalf("creating static signature: %v", err)
+			}
+
+			out, err := transformOutput([]oci.Signature{sig}, "example.com/my/image", imageDigest)
+			if err != nil {
+				t.Fatalf("transformOutput returned error: %v", err)
+			}
+			if tt.wantAnnotations == nil {
+				assert.Empty(t, out)
+				return
+			}
+			if len(out) != 1 {
+				t.Fatalf("expected 1 transformed signature, got %d", len(out))
+			}
+
+			payloadBytes, err := out[0].Payload()
+			if err != nil {
+				t.Fatalf("reading transformed payload: %v", err)
+			}
+			var sci payload.SimpleContainerImage
+			if err := json.Unmarshal(payloadBytes, &sci); err != nil {
+				t.Fatalf("unmarshal transformed payload: %v", err)
+			}
+			assert.Equal(t, "sha256:bbbb", sci.Critical.Image.DockerManifestDigest, "digest mismatch")
+			assert.Equal(t, tt.wantAnnotations, sci.Optional, "annotations mismatch")
+		})
+	}
 }
 
 func TestVerifyRejectsOtherAttestations(t *testing.T) {
