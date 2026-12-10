@@ -353,19 +353,6 @@ qGzRVIDGbNkrVHM0IsAtHRpC0rYrtZY+9OwiraGcsqUMLwwQdCA=
 	return keys, privKeyPath, pubKeyPath
 }
 
-func mockStdin(contents, td string, t *testing.T) func() { //nolint: unused
-	origin := os.Stdin
-
-	p := mkfile(contents, td, t)
-	f, err := os.Open(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.Stdin = f
-
-	return func() { os.Stdin = origin }
-}
-
 func mkfile(contents, td string, t *testing.T) string {
 	f, err := os.CreateTemp(td, "")
 	if err != nil {
