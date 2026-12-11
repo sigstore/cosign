@@ -414,8 +414,6 @@ That looks like:
 }
 ```
 
-**Note:** This can be generated for an image reference using `cosign generate $IMAGE_URI_DIGEST`.
-
 I'm happy to switch this format to something else if it makes sense.
 See https://github.com/notaryproject/notation/issues/40 for one option.
 
