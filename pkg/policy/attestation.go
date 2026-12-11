@@ -41,8 +41,8 @@ type PayloadProvider interface {
 var _ PayloadProvider = (oci.Signature)(nil)
 
 // AttestationToPayloadJSON takes in a verified Attestation (oci.Signature) and
-// marshals it into a JSON depending on the payload that's then consumable
-// by policy engine like cue, rego, etc.
+// marshals it into JSON that's then consumable by policy engines like cue,
+// rego, etc.
 //
 // Anything fed here must have been validated with either
 // `VerifyLocalImageAttestations` or `VerifyImageAttestations`
