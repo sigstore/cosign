@@ -102,6 +102,17 @@ var removedVerifyEnv = []struct{ name, message string }{
 	{"SIGSTORE_TSA_CERTIFICATE_FILE", trustedRootMigrationMsg},
 }
 
+// IsRemovedVerifyEnv reports whether name is a verification environment
+// variable that was removed in v4.
+func IsRemovedVerifyEnv(name string) bool {
+	for _, v := range removedVerifyEnv {
+		if v.name == name {
+			return true
+		}
+	}
+	return false
+}
+
 func checkRemovedVerifyEnv() error {
 	for _, v := range removedVerifyEnv {
 		if _, ok := os.LookupEnv(v.name); ok { //nolint:forbidigo // removed variables are not registered in pkg/cosign/env

@@ -106,6 +106,17 @@ COSIGN_TEST3=https://example.com/?a=b
 COSIGN_TEST2=
 COSIGN_TEST3=******
 `
+
+	expectedWithUnregisteredSigstoreEnv = `# COSIGN_TEST1 is the first test variable
+# Expects: test1 value
+COSIGN_TEST1=abcd
+# COSIGN_TEST2 is the second test variable
+# Expects: test2 value
+COSIGN_TEST2=
+# Environment variables below are not registered with cosign,
+# but might still influence cosign's behavior.
+SIGSTORE_NO_CACHE=1
+`
 )
 
 var (
@@ -312,6 +323,35 @@ func TestPrintEnv(t *testing.T) {
 			showDescriptions:    false,
 			showSensitiveValues: false,
 			expectedOutput:      expectedWithNonRegisteredEnvValueWithEqualsHidden,
+		},
+		{
+			name: "skip removed verification environment variables",
+			environmentVariables: map[string]string{
+				"COSIGN_TEST1":                    "abcd",
+				"COSIGN_TEST2":                    "",
+				"SIGSTORE_CT_LOG_PUBLIC_KEY_FILE": "/path/to/ctfe.pub",
+				"SIGSTORE_ROOT_FILE":              "/path/to/root.pem",
+				"SIGSTORE_REKOR_PUBLIC_KEY":       "/path/to/rekor.pub",
+				"SIGSTORE_TSA_CERTIFICATE_FILE":   "/path/to/tsa.pem",
+				"COSIGN_INSECURE_IGNORE_TLOG":     "true",
+			},
+			registeredVariables: variables,
+			showDescriptions:    true,
+			showSensitiveValues: true,
+			expectedOutput:      expectedWithDescription,
+		},
+		{
+			name: "skip removed variables while printing other unregistered SIGSTORE_ variables",
+			environmentVariables: map[string]string{
+				"COSIGN_TEST1":       "abcd",
+				"COSIGN_TEST2":       "",
+				"SIGSTORE_ROOT_FILE": "/path/to/root.pem",
+				"SIGSTORE_NO_CACHE":  "1",
+			},
+			registeredVariables: variables,
+			showDescriptions:    true,
+			showSensitiveValues: true,
+			expectedOutput:      expectedWithUnregisteredSigstoreEnv,
 		},
 	}
 

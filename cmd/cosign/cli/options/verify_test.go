@@ -136,3 +136,25 @@ func TestResolveThresholdsRemovedEnv(t *testing.T) {
 		})
 	}
 }
+
+func TestIsRemovedVerifyEnv(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		want bool
+	}{
+		{"COSIGN_INSECURE_IGNORE_TLOG", true},
+		{"COSIGN_PRIVATE_INFRASTRUCTURE", true},
+		{"COSIGN_USE_SIGNED_TIMESTAMPS", true},
+		{"SIGSTORE_CT_LOG_PUBLIC_KEY_FILE", true},
+		{"SIGSTORE_ROOT_FILE", true},
+		{"SIGSTORE_REKOR_PUBLIC_KEY", true},
+		{"SIGSTORE_TSA_CERTIFICATE_FILE", true},
+		{"SIGSTORE_ID_TOKEN", false},
+		{"SIGSTORE_NO_CACHE", false},
+		{"COSIGN_REPOSITORY", false},
+	} {
+		if got := IsRemovedVerifyEnv(tc.name); got != tc.want {
+			t.Errorf("IsRemovedVerifyEnv(%q) = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
