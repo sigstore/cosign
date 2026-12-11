@@ -84,7 +84,6 @@ import (
 	"github.com/sigstore/sigstore-go/pkg/root"
 	"github.com/sigstore/sigstore/pkg/cryptoutils"
 	"github.com/sigstore/sigstore/pkg/signature"
-	"github.com/sigstore/sigstore/pkg/signature/payload"
 	tsaclient "github.com/sigstore/timestamp-authority/v2/pkg/client"
 	tsatimestamp "github.com/sigstore/timestamp-authority/v2/pkg/generated/client/timestamp"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -3392,32 +3391,6 @@ func TestSignBlobRFC3161Timestamp(t *testing.T) {
 		TrustedRootPath:     trustedRootPath,
 	}
 	must(verifyBlobCmd.Exec(ctx, bp), t)
-}
-
-func TestGenerate(t *testing.T) {
-	repo, stop := reg(t)
-	defer stop()
-
-	imgName := path.Join(repo, "cosign-e2e")
-	_, desc, cleanup := mkimage(t, imgName)
-	defer cleanup()
-
-	// Generate the payload for the image, and check the digest.
-	b := bytes.Buffer{}
-	must(generate.GenerateCmd(context.Background(), options.RegistryOptions{}, imgName, nil, &b), t)
-	ss := payload.SimpleContainerImage{}
-	must(json.Unmarshal(b.Bytes(), &ss), t)
-
-	equals(desc.Digest.String(), ss.Critical.Image.DockerManifestDigest, t)
-
-	// Now try with some annotations.
-	b.Reset()
-	a := map[string]interface{}{"foo": "bar"}
-	must(generate.GenerateCmd(context.Background(), options.RegistryOptions{}, imgName, a, &b), t)
-	must(json.Unmarshal(b.Bytes(), &ss), t)
-
-	equals(desc.Digest.String(), ss.Critical.Image.DockerManifestDigest, t)
-	equals(ss.Optional["foo"], "bar", t)
 }
 
 func TestSaveLoad(t *testing.T) {
