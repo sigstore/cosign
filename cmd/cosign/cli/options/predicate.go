@@ -16,42 +16,28 @@
 package options
 
 import (
-	"fmt"
-	"net/url"
-
-	"github.com/in-toto/in-toto-golang/in_toto"
-	slsa02 "github.com/in-toto/in-toto-golang/in_toto/slsa_provenance/v0.2"
-	slsa1 "github.com/in-toto/in-toto-golang/in_toto/slsa_provenance/v1"
 	"github.com/sigstore/cosign/v4/pkg/cosign/attestation"
 	"github.com/spf13/cobra"
 )
 
+// Predicate type short names. These alias the definitions in
+// github.com/sigstore/cosign/v4/pkg/cosign/attestation, which library code
+// should use instead.
 const (
-	PredicateCustom    = "custom"
-	PredicateSLSA      = "slsaprovenance"
-	PredicateSLSA02    = "slsaprovenance02"
-	PredicateSLSA1     = "slsaprovenance1"
-	PredicateSPDX      = "spdx"
-	PredicateSPDXJSON  = "spdxjson"
-	PredicateCycloneDX = "cyclonedx"
-	PredicateLink      = "link"
-	PredicateVuln      = "vuln"
-	PredicateOpenVEX   = "openvex"
+	PredicateCustom    = attestation.PredicateCustom
+	PredicateSLSA      = attestation.PredicateSLSA
+	PredicateSLSA02    = attestation.PredicateSLSA02
+	PredicateSLSA1     = attestation.PredicateSLSA1
+	PredicateSPDX      = attestation.PredicateSPDX
+	PredicateSPDXJSON  = attestation.PredicateSPDXJSON
+	PredicateCycloneDX = attestation.PredicateCycloneDX
+	PredicateLink      = attestation.PredicateLink
+	PredicateVuln      = attestation.PredicateVuln
+	PredicateOpenVEX   = attestation.PredicateOpenVEX
 )
 
 // PredicateTypeMap is the mapping between the predicate `type` option to predicate URI.
-var PredicateTypeMap = map[string]string{
-	PredicateCustom:    attestation.CosignCustomProvenanceV01,
-	PredicateSLSA:      slsa02.PredicateSLSAProvenance,
-	PredicateSLSA02:    slsa02.PredicateSLSAProvenance,
-	PredicateSLSA1:     slsa1.PredicateSLSAProvenance,
-	PredicateSPDX:      in_toto.PredicateSPDX,
-	PredicateSPDXJSON:  in_toto.PredicateSPDX,
-	PredicateCycloneDX: in_toto.PredicateCycloneDX,
-	PredicateLink:      in_toto.PredicateLinkV1,
-	PredicateVuln:      attestation.CosignVulnProvenanceV01,
-	PredicateOpenVEX:   attestation.OpenVexNamespace,
-}
+var PredicateTypeMap = attestation.PredicateTypeMap
 
 // PredicateOptions is the wrapper for predicate related options.
 type PredicateOptions struct {
@@ -68,14 +54,7 @@ func (o *PredicateOptions) AddFlags(cmd *cobra.Command) {
 
 // ParsePredicateType parses the predicate `type` flag passed into a predicate URI, or validates `type` is a valid URI.
 func ParsePredicateType(t string) (string, error) {
-	uri, ok := PredicateTypeMap[t]
-	if !ok {
-		if _, err := url.ParseRequestURI(t); err != nil {
-			return "", fmt.Errorf("invalid predicate type: %s", t)
-		}
-		uri = t
-	}
-	return uri, nil
+	return attestation.ParsePredicateType(t)
 }
 
 // PredicateLocalOptions is the wrapper for predicate related options.
