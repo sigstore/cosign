@@ -26,6 +26,10 @@ import (
 	"github.com/sigstore/cosign/v4/internal/pkg/cosign"
 )
 
+// ExperimentalPQCOnlyFlagUsage describes the --experimental-pqc-only CLI flag.
+const ExperimentalPQCOnlyFlagUsage = "EXPERIMENTAL: accept only Sigstore v2 bundles signed with post-quantum (ML-DSA) algorithms and reject v1 bundles. " +
+	"WARNING: experimental feature subject to breaking changes without notice."
+
 type CommonVerifyOptions struct {
 	MaxWorkers            int
 	TrustedRootPath       string
@@ -36,7 +40,8 @@ type CommonVerifyOptions struct {
 	// TimestampThreshold is the minimum number of verified RFC3161 signed
 	// timestamps. After ResolveThresholds, it is 0 unless
 	// --timestamp-threshold was set explicitly.
-	TimestampThreshold int
+	TimestampThreshold  int
+	ExperimentalPQCOnly bool
 }
 
 func (o *CommonVerifyOptions) AddFlags(cmd *cobra.Command) {
@@ -60,6 +65,9 @@ func (o *CommonVerifyOptions) AddFlags(cmd *cobra.Command) {
 
 	cmd.Flags().BoolVar(&o.AllowCertificateChain, "allow-certificate-chain", false,
 		"allow X.509 certificate chains in bundle verification material for v0.3+ bundles")
+
+	cmd.Flags().BoolVar(&o.ExperimentalPQCOnly, "experimental-pqc-only", false,
+		ExperimentalPQCOnlyFlagUsage)
 }
 
 var verifyOutputTypes = []string{"json", "text"} // First one is the default
