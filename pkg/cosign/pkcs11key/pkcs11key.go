@@ -23,7 +23,6 @@ import (
 	"crypto/ecdsa"
 	"crypto/rand"
 	"crypto/rsa"
-	"crypto/sha256"
 	"crypto/x509"
 	"errors"
 	"fmt"
@@ -205,25 +204,43 @@ func (k *Key) PublicKey(opts ...signature.PublicKeyOption) (crypto.PublicKey, er
 	return k.signer.Public(), nil
 }
 
-func (k *Key) VerifySignature(signature, message io.Reader, opts ...signature.VerifyOption) error {
-	sig, err := io.ReadAll(signature)
+// supportedHashFuncs are the hash functions accepted through
+// WithCryptoSignerOpts when signing or verifying.
+var supportedHashFuncs = []crypto.Hash{crypto.SHA256, crypto.SHA384, crypto.SHA512}
+
+// defaultHash returns the hash function sigstore pairs with the key by
+// default: SHA-384 for ECDSA P-384, SHA-512 for ECDSA P-521, and SHA-256 for
+// ECDSA P-256 and RSA.
+func (k *Key) defaultHash() (crypto.Hash, error) {
+	details, err := signature.GetDefaultAlgorithmDetails(k.signer.Public())
+	if err != nil {
+		return 0, err
+	}
+	return details.GetHashType(), nil
+}
+
+func (k *Key) VerifySignature(sigReader, message io.Reader, opts ...signature.VerifyOption) error {
+	sig, err := io.ReadAll(sigReader)
 	if err != nil {
 		return fmt.Errorf("read signature: %w", err)
 	}
-	msg, err := io.ReadAll(message)
+	defaultHash, err := k.defaultHash()
 	if err != nil {
-		return fmt.Errorf("read message: %w", err)
+		return err
 	}
-	digest := sha256.Sum256(msg)
+	digest, hf, err := signature.ComputeDigestForVerifying(message, defaultHash, supportedHashFuncs, opts...)
+	if err != nil {
+		return err
+	}
 
 	switch kt := k.signer.Public().(type) {
 	case *ecdsa.PublicKey:
-		if ecdsa.VerifyASN1(kt, digest[:], sig) {
+		if ecdsa.VerifyASN1(kt, digest, sig) {
 			return nil
 		}
 		return errors.New("invalid ecdsa signature")
 	case *rsa.PublicKey:
-		return rsa.VerifyPKCS1v15(kt, crypto.SHA256, digest[:], sig)
+		return rsa.VerifyPKCS1v15(kt, hf, digest, sig)
 	}
 
 	return fmt.Errorf("unsupported key type: %T", k.PublicKey)
@@ -240,21 +257,26 @@ func (k *Key) Verifier() (signature.Verifier, error) {
 }
 
 func (k *Key) Sign(ctx context.Context, rawPayload []byte) ([]byte, []byte, error) {
-	h := sha256.Sum256(rawPayload)
-	sig, err := k.signer.Sign(rand.Reader, h[:], crypto.SHA256)
+	hf, err := k.defaultHash()
 	if err != nil {
 		return nil, nil, err
 	}
-	return sig, h[:], err
+	h := hf.New()
+	h.Write(rawPayload)
+	digest := h.Sum(nil)
+	sig, err := k.signer.Sign(rand.Reader, digest, hf)
+	if err != nil {
+		return nil, nil, err
+	}
+	return sig, digest, err
 }
 
 func (k *Key) SignMessage(message io.Reader, opts ...signature.SignOption) ([]byte, error) {
-	digest, hf, err := signature.ComputeDigestForSigning(
-		message,
-		crypto.SHA256,
-		[]crypto.Hash{crypto.SHA256, crypto.SHA384, crypto.SHA512},
-		opts...,
-	)
+	defaultHash, err := k.defaultHash()
+	if err != nil {
+		return nil, err
+	}
+	digest, hf, err := signature.ComputeDigestForSigning(message, defaultHash, supportedHashFuncs, opts...)
 	if err != nil {
 		return nil, err
 	}
