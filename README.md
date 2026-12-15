@@ -742,7 +742,7 @@ $ cosign verify --key cosign.pub dlorenc/demo | jq .
 Now give that signature a memorable name, then sign that:
 
 ```shell
-$ crane tag $(cosign triangulate $IMAGE_URI) mysignature
+$ crane tag $signature_ref mysignature
 2021/02/15 20:22:55 dlorenc/demo:mysignature: digest: sha256:71f70e5d29bde87f988740665257c35b1c6f52dafa20fab4ba16b3b1f4c6ba0e size: 556
 $ cosign sign --key cosign.key -a sig=counter dlorenc/demo:mysignature
 Enter password for private key:
