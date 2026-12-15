@@ -305,7 +305,7 @@ func signDigest(ctx context.Context, digest name.Digest, payload []byte, ko opti
 
 	for i, payload := range payloads {
 		content := &sign.PlainData{
-			Data: payload,
+			DataReader: bytes.NewReader(payload),
 		}
 
 		bundleBytes, err := cbundle.SignData(ctx, content, keypair, idToken, certBytes, chainBytes, ko.SigningConfig, ko.TrustedMaterial, cbundleOpts)
