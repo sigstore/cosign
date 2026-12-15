@@ -62,13 +62,6 @@ type AttestationPayload struct {
 	Signatures  []Signatures `json:"signatures"`
 }
 
-const (
-	Signature   = "signature"
-	SBOM        = "sbom"
-	Attestation = "attestation"
-	Digest      = "digest"
-)
-
 func FetchSignaturesForReference(_ context.Context, ref name.Reference, opts ...ociremote.Option) ([]SignedPayload, error) {
 	simg, err := ociremote.SignedEntity(ref, opts...)
 	if err != nil {
