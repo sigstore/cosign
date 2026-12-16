@@ -70,15 +70,15 @@ func (o *RegistryOptions) AddFlags(cmd *cobra.Command) {
 		"whether to use the kubernetes keychain instead of the default keychain (supports workload identity).")
 
 	cmd.Flags().StringVar(&o.AuthConfig.Username, "registry-username", "",
-		"registry basic auth username")
+		"registry basic auth username, sent to every registry the command contacts")
 	_ = cmd.RegisterFlagCompletionFunc("registry-username", cobra.NoFileCompletions)
 
 	cmd.Flags().StringVar(&o.AuthConfig.Password, "registry-password", "",
-		"registry basic auth password")
+		"registry basic auth password, sent to every registry the command contacts")
 	_ = cmd.RegisterFlagCompletionFunc("registry-password", cobra.NoFileCompletions)
 
 	cmd.Flags().StringVar(&o.AuthConfig.RegistryToken, "registry-token", "",
-		"registry bearer auth token")
+		"registry bearer auth token, sent to every registry the command contacts")
 	_ = cmd.RegisterFlagCompletionFunc("registry-token", cobra.NoFileCompletions)
 
 	cmd.Flags().StringVar(&o.RegistryCACert, "registry-cacert", "",

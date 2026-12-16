@@ -45,7 +45,12 @@ func manifestVerify() *cobra.Command {
 		Use:   "verify",
 		Short: "Verify all signatures of images specified in the manifest",
 		Long: `Verify all signature of images in a Kubernetes resource manifest by checking claims
-against the transparency log.`,
+against the transparency log.
+
+The registries contacted are the ones named in the manifest. Credentials given with
+--registry-username, --registry-password or --registry-token are sent to each of them,
+so do not use these flags on a manifest you do not trust. Use 'cosign verify' on each
+image reference instead.`,
 		Example: `  cosign manifest verify --key <key path>|<key url>|<kms uri> <path/to/manifest>
 
   # verify cosign claims and signing certificates on images in the manifest
