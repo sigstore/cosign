@@ -280,7 +280,7 @@ func (k *Key) SignMessage(message io.Reader, opts ...signature.SignOption) ([]by
 	if err != nil {
 		return nil, err
 	}
-	return sig, err
+	return k.signer.Sign(rand.Reader, digest, hf)
 }
 
 func (k *Key) SignerVerifier() (signature.SignerVerifier, error) {
