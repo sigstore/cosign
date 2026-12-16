@@ -18,12 +18,12 @@
 package pivkey
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/rand"
 	"crypto/rsa"
-	"crypto/sha256"
 	"crypto/x509"
 	"errors"
 	"fmt"
@@ -39,6 +39,8 @@ import (
 var (
 	KeyNotInitialized error = errors.New("key not initialized")
 	SlotNotSet        error = errors.New("slot not set")
+
+	supportedHashFuncs = []crypto.Hash{crypto.SHA256, crypto.SHA384, crypto.SHA512}
 )
 
 type Key struct {
@@ -164,32 +166,38 @@ func (k *Key) PublicKey(opts ...signature.PublicKeyOption) (crypto.PublicKey, er
 	return k.Pub, nil
 }
 
-func (k *Key) VerifySignature(signature, message io.Reader, opts ...signature.VerifyOption) error {
-	sig, err := io.ReadAll(signature)
+func (k *Key) VerifySignature(sigReader, message io.Reader, opts ...signature.VerifyOption) error {
+	sig, err := io.ReadAll(sigReader)
 	if err != nil {
 		return fmt.Errorf("read signature: %w", err)
 	}
-	msg, err := io.ReadAll(message)
-	if err != nil {
-		return fmt.Errorf("read message: %w", err)
-	}
-	digest := sha256.Sum256(msg)
-
 	att, err := k.Attest()
 	if err != nil {
 		return fmt.Errorf("get attestation: %w", err)
 	}
-	switch kt := att.PublicKey.(type) {
+	return verifySignature(att.PublicKey, sig, message, opts...)
+}
+
+func verifySignature(pub crypto.PublicKey, sig []byte, message io.Reader, opts ...signature.VerifyOption) error {
+	details, err := signature.GetDefaultAlgorithmDetails(pub)
+	if err != nil {
+		return err
+	}
+	digest, hf, err := signature.ComputeDigestForVerifying(message, details.GetHashType(), supportedHashFuncs, opts...)
+	if err != nil {
+		return err
+	}
+	switch kt := pub.(type) {
 	case *ecdsa.PublicKey:
-		if ecdsa.VerifyASN1(kt, digest[:], sig) {
+		if ecdsa.VerifyASN1(kt, digest, sig) {
 			return nil
 		}
 		return errors.New("invalid ecdsa signature")
 	case *rsa.PublicKey:
-		return rsa.VerifyPKCS1v15(kt, crypto.SHA256, digest[:], sig)
+		return rsa.VerifyPKCS1v15(kt, hf, digest, sig)
 	}
 
-	return fmt.Errorf("unsupported key type: %T", att.PublicKey)
+	return fmt.Errorf("unsupported key type: %T", pub)
 }
 
 func getPin() (string, error) {
@@ -260,24 +268,27 @@ func (k *Key) SignerVerifier() (signature.SignerVerifier, error) {
 }
 
 func (k *Key) Sign(ctx context.Context, rawPayload []byte) ([]byte, []byte, error) {
-	signer := k.Priv.(crypto.Signer)
-	h := sha256.Sum256(rawPayload)
-	sig, err := signer.Sign(rand.Reader, h[:], crypto.SHA256)
-	if err != nil {
-		return nil, nil, err
-	}
-	return sig, h[:], err
+	return k.sign(bytes.NewReader(rawPayload))
 }
 
 func (k *Key) SignMessage(message io.Reader, opts ...signature.SignOption) ([]byte, error) {
-	signer := k.Priv.(crypto.Signer)
-	h := sha256.New()
-	if _, err := io.Copy(h, message); err != nil {
-		return nil, err
-	}
-	sig, err := signer.Sign(rand.Reader, h.Sum(nil), crypto.SHA256)
-	if err != nil {
-		return nil, err
-	}
+	sig, _, err := k.sign(message, opts...)
 	return sig, err
+}
+
+func (k *Key) sign(message io.Reader, opts ...signature.SignOption) ([]byte, []byte, error) {
+	signer := k.Priv.(crypto.Signer)
+	details, err := signature.GetDefaultAlgorithmDetails(signer.Public())
+	if err != nil {
+		return nil, nil, err
+	}
+	digest, hf, err := signature.ComputeDigestForSigning(message, details.GetHashType(), supportedHashFuncs, opts...)
+	if err != nil {
+		return nil, nil, err
+	}
+	sig, err := signer.Sign(rand.Reader, digest, hf)
+	if err != nil {
+		return nil, nil, err
+	}
+	return sig, digest, nil
 }
