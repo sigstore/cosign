@@ -48,7 +48,17 @@ func dockerfileVerify() *cobra.Command {
 		Long: `Verify signature and annotations on images in a Dockerfile by checking claims
 against the transparency log.
 
-Shell-like variables in the Dockerfile's FROM lines will be substituted with values from the OS ENV.`,
+Shell-like variables in the Dockerfile's FROM, COPY --from, ARG and ENV lines are
+substituted with values from earlier ARG and ENV lines and, when the Dockerfile does
+not define a variable, from the environment of the cosign process. The expanded image
+references are printed and used to contact the registries they name.
+
+Because the Dockerfile chooses both the variable names and the registry hosts, do not
+run this command on a Dockerfile you do not trust (for example one from a pull request
+in CI) while secrets such as registry passwords, tokens or KMS credentials are in the
+environment. Credentials given with --registry-username, --registry-password or
+--registry-token are also sent to each of those registries. Use 'cosign verify' on
+each image reference instead.`,
 		Example: `  cosign dockerfile verify --key <key path>|<key url>|<kms uri> <path/to/Dockerfile>
 
   # verify cosign claims and signing certificates on the FROM images in the Dockerfile
