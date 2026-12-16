@@ -85,21 +85,38 @@ func (o *CommonVerifyOptions) ResolveThresholds(flags *pflag.FlagSet) error {
 	return nil
 }
 
-// removedVerifyEnv lists environment variables for verify flags removed in
-// v4, with the setting that replaces a true value. Viper only binds
-// variables for registered flags, so without this check a leftover
-// COSIGN_USE_SIGNED_TIMESTAMPS=true would silently stop requiring signed
-// timestamps.
-var removedVerifyEnv = []struct{ name, replacement string }{
-	{"COSIGN_INSECURE_IGNORE_TLOG", "COSIGN_REKOR_THRESHOLD=0"},
-	{"COSIGN_PRIVATE_INFRASTRUCTURE", "COSIGN_REKOR_THRESHOLD=0"},
-	{"COSIGN_USE_SIGNED_TIMESTAMPS", "COSIGN_TIMESTAMP_THRESHOLD=1"},
+const trustedRootMigrationMsg = "use --trusted-root (created with 'cosign trusted-root create') or TUF instead, and unset it"
+
+// removedVerifyEnv lists verification environment variables removed in v4,
+// with migration guidance for each. Without this check, leftover variables
+// would be silently ignored (e.g., COSIGN_USE_SIGNED_TIMESTAMPS=true would
+// stop requiring signed timestamps, and SIGSTORE_* trust-root overrides would
+// silently fall back to the public-good TUF root).
+var removedVerifyEnv = []struct{ name, message string }{
+	{"COSIGN_INSECURE_IGNORE_TLOG", "if it is true, set COSIGN_REKOR_THRESHOLD=0 instead; otherwise unset it"},
+	{"COSIGN_PRIVATE_INFRASTRUCTURE", "if it is true, set COSIGN_REKOR_THRESHOLD=0 instead; otherwise unset it"},
+	{"COSIGN_USE_SIGNED_TIMESTAMPS", "if it is true, set COSIGN_TIMESTAMP_THRESHOLD=1 instead; otherwise unset it"},
+	{"SIGSTORE_CT_LOG_PUBLIC_KEY_FILE", trustedRootMigrationMsg},
+	{"SIGSTORE_ROOT_FILE", trustedRootMigrationMsg},
+	{"SIGSTORE_REKOR_PUBLIC_KEY", trustedRootMigrationMsg},
+	{"SIGSTORE_TSA_CERTIFICATE_FILE", trustedRootMigrationMsg},
+}
+
+// IsRemovedVerifyEnv reports whether name is a verification environment
+// variable that was removed in v4.
+func IsRemovedVerifyEnv(name string) bool {
+	for _, v := range removedVerifyEnv {
+		if v.name == name {
+			return true
+		}
+	}
+	return false
 }
 
 func checkRemovedVerifyEnv() error {
 	for _, v := range removedVerifyEnv {
 		if _, ok := os.LookupEnv(v.name); ok { //nolint:forbidigo // removed variables are not registered in pkg/cosign/env
-			return fmt.Errorf("%s is no longer supported: if it is true, set %s instead; otherwise unset it", v.name, v.replacement)
+			return fmt.Errorf("%s is no longer supported: %s", v.name, v.message)
 		}
 	}
 	return nil

@@ -117,6 +117,11 @@ func printEnv(envVars map[env.Variable]env.VariableOpts,
 					continue
 				}
 
+				// Skip removed verification environment variables so we don't imply they still work
+				if options.IsRemovedVerifyEnv(key) {
+					continue
+				}
+
 				nonRegEnv[key] = val
 			}
 		}

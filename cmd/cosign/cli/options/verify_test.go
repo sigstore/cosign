@@ -108,13 +108,21 @@ func TestResolveThresholds(t *testing.T) {
 }
 
 func TestResolveThresholdsRemovedEnv(t *testing.T) {
-	for _, name := range []string{
-		"COSIGN_INSECURE_IGNORE_TLOG",
-		"COSIGN_PRIVATE_INFRASTRUCTURE",
-		"COSIGN_USE_SIGNED_TIMESTAMPS",
+	for _, tc := range []struct {
+		name         string
+		value        string
+		wantContains string
+	}{
+		{"COSIGN_INSECURE_IGNORE_TLOG", "true", "COSIGN_REKOR_THRESHOLD=0"},
+		{"COSIGN_PRIVATE_INFRASTRUCTURE", "true", "COSIGN_REKOR_THRESHOLD=0"},
+		{"COSIGN_USE_SIGNED_TIMESTAMPS", "true", "COSIGN_TIMESTAMP_THRESHOLD=1"},
+		{"SIGSTORE_CT_LOG_PUBLIC_KEY_FILE", "/path/to/ctfe.pub", "--trusted-root"},
+		{"SIGSTORE_ROOT_FILE", "/path/to/root.pem", "--trusted-root"},
+		{"SIGSTORE_REKOR_PUBLIC_KEY", "/path/to/rekor.pub", "--trusted-root"},
+		{"SIGSTORE_TSA_CERTIFICATE_FILE", "/path/to/tsa.pem", "--trusted-root"},
 	} {
-		t.Run(name, func(t *testing.T) {
-			t.Setenv(name, "true")
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(tc.name, tc.value)
 			o := &CommonVerifyOptions{}
 			cmd := &cobra.Command{}
 			o.AddFlags(cmd)
@@ -122,9 +130,31 @@ func TestResolveThresholdsRemovedEnv(t *testing.T) {
 				t.Fatal(err)
 			}
 			err := o.ResolveThresholds(cmd.Flags())
-			if err == nil || !strings.Contains(err.Error(), name) {
-				t.Fatalf("expected error naming %s, got %v", name, err)
+			if err == nil || !strings.Contains(err.Error(), tc.name) || !strings.Contains(err.Error(), tc.wantContains) {
+				t.Fatalf("expected error naming %s and %s, got %v", tc.name, tc.wantContains, err)
 			}
 		})
+	}
+}
+
+func TestIsRemovedVerifyEnv(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		want bool
+	}{
+		{"COSIGN_INSECURE_IGNORE_TLOG", true},
+		{"COSIGN_PRIVATE_INFRASTRUCTURE", true},
+		{"COSIGN_USE_SIGNED_TIMESTAMPS", true},
+		{"SIGSTORE_CT_LOG_PUBLIC_KEY_FILE", true},
+		{"SIGSTORE_ROOT_FILE", true},
+		{"SIGSTORE_REKOR_PUBLIC_KEY", true},
+		{"SIGSTORE_TSA_CERTIFICATE_FILE", true},
+		{"SIGSTORE_ID_TOKEN", false},
+		{"SIGSTORE_NO_CACHE", false},
+		{"COSIGN_REPOSITORY", false},
+	} {
+		if got := IsRemovedVerifyEnv(tc.name); got != tc.want {
+			t.Errorf("IsRemovedVerifyEnv(%q) = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
