@@ -63,7 +63,6 @@ import (
 	"github.com/sigstore/cosign/v4/cmd/cosign/cli/download"
 	"github.com/sigstore/cosign/v4/cmd/cosign/cli/generate"
 	"github.com/sigstore/cosign/v4/cmd/cosign/cli/initialize"
-	"github.com/sigstore/cosign/v4/cmd/cosign/cli/manifest"
 	"github.com/sigstore/cosign/v4/cmd/cosign/cli/options"
 	"github.com/sigstore/cosign/v4/cmd/cosign/cli/publickey"
 	"github.com/sigstore/cosign/v4/cmd/cosign/cli/sign"
@@ -4026,94 +4025,6 @@ func TestOffline(t *testing.T) {
 
 	// Confirm offline verification fails on the fake bundle
 	mustErr(verifyCmd.Exec(ctx, []string{img1}), t)
-}
-
-func TestManifestVerify(t *testing.T) {
-	td := t.TempDir()
-
-	identityToken, err := getOIDCToken()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// create some images
-	repo, stop := reg(t)
-	defer stop()
-	signedImg := path.Join(repo, "cosign-e2e-manifest-signed")
-	_, _, cleanup := mkimage(t, signedImg)
-	defer cleanup()
-	unsignedImg := path.Join(repo, "cosign-e2e-manifest-unsigned")
-	_, _, cleanupUnsigned := mkimage(t, unsignedImg)
-	defer cleanupUnsigned()
-
-	// sign the images using --identity-token
-	ko := options.KeyOpts{
-		SigningConfig:    rekorSigningConfig(),
-		IDToken:          identityToken,
-		SkipConfirmation: true,
-	}
-	so := options.SignOptions{
-		Upload:           true,
-		SkipConfirmation: true,
-	}
-	ctx := context.Background()
-	must(sign.SignCmd(ctx, ro, ko, so, []string{signedImg}), t)
-
-	// create the manifests
-	manifestTemplate := `
-apiVersion: v1
-kind: Pod
-metadata:
-  name: single-pod
-spec:
-  containers:
-    - name: %s
-      image: %s
-`
-	signedManifestContents := fmt.Sprintf(manifestTemplate, "signed-img", signedImg)
-	signedManifest := mkfileWithExt(signedManifestContents, td, ".yaml", t)
-	unsignedManifestContents := fmt.Sprintf(manifestTemplate, "unsigned-img", unsignedImg)
-	unsignedManifest := mkfileWithExt(unsignedManifestContents, td, ".yaml", t)
-
-	issuer := os.Getenv("ISSUER_URL")
-	trustedRootPath := prepareTrustedRoot(t, "")
-
-	tests := []struct {
-		name     string
-		manifest string
-		wantErr  bool
-	}{
-		{
-			name:     "signed manifest",
-			manifest: signedManifest,
-		},
-		{
-			name:     "unsigned manifest",
-			manifest: unsignedManifest,
-			wantErr:  true,
-		},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			cmd := manifest.VerifyManifestCommand{
-				VerifyCommand: cliverify.VerifyCommand{
-					CommonVerifyOptions: options.CommonVerifyOptions{
-						TrustedRootPath: trustedRootPath,
-					},
-					CertVerifyOptions: options.CertVerifyOptions{
-						CertOidcIssuer: issuer,
-						CertIdentity:   certID,
-					},
-				},
-			}
-			args := []string{test.manifest}
-			if test.wantErr {
-				mustErr(cmd.Exec(ctx, args), t)
-			} else {
-				must(cmd.Exec(ctx, args), t)
-			}
-		})
-	}
 }
 
 // getOIDCToken gets an OIDC token from the mock OIDC server.

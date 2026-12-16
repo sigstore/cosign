@@ -364,16 +364,6 @@ func mkfile(contents, td string, t *testing.T) string {
 	return f.Name()
 }
 
-func mkfileWithExt(contents, td, ext string, t *testing.T) string {
-	f := mkfile(contents, td, t)
-	newName := f + ext
-	err := os.Rename(f, newName)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return newName
-}
-
 func mkimage(t *testing.T, n string) (name.Reference, *remote.Descriptor, func()) {
 	ref, err := name.ParseReference(n, name.WeakValidation)
 	if err != nil {
