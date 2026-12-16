@@ -27,6 +27,7 @@ import (
 
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
+	"github.com/google/go-containerregistry/pkg/v1/layout"
 	goremote "github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/static"
 	"github.com/google/go-containerregistry/pkg/v1/types"
@@ -108,17 +109,21 @@ func WriteSignedImageIndexImages(ref name.Reference, sii oci.SignedImageIndex, d
 			return fmt.Errorf("resolving digest: %w", err)
 		}
 	}
-	blobPath := filepath.Join(directory, "blobs", "sha256")
-
-	files, err := os.ReadDir(blobPath)
+	// layout.Path refuses blobs that are symlinks or not regular files.
+	lp := layout.Path(directory)
+	files, err := os.ReadDir(filepath.Join(directory, "blobs", "sha256"))
 	if err != nil {
 		return err
 	}
 
 	for _, file := range files {
-		fd, err := os.Open(filepath.Join(blobPath, file.Name()))
+		h, err := v1.NewHash("sha256:" + file.Name())
 		if err != nil {
-			return err
+			continue // not a blob
+		}
+		fd, err := lp.Blob(h)
+		if err != nil {
+			continue // not a readable regular file, so never a referrer manifest
 		}
 		manifest, err := v1.ParseManifest(fd)
 		fd.Close()
@@ -142,10 +147,13 @@ func WriteSignedImageIndexImages(ref name.Reference, sii oci.SignedImageIndex, d
 
 				// Write bundle layers before the manifest (registries require blobs first)
 				for _, layer := range manifest.Layers {
-					bundlePath := filepath.Join(directory, "blobs", "sha256", layer.Digest.Hex)
-					bundleBytes, err := os.ReadFile(bundlePath)
+					bundleBytes, err := lp.Bytes(layer.Digest)
 					if err != nil {
 						return err
+					}
+					// Only upload what the manifest names, even if the blob is a hardlink.
+					if got, _, err := v1.SHA256(bytes.NewReader(bundleBytes)); err != nil || got != layer.Digest {
+						return fmt.Errorf("layout blob %s does not match its digest", layer.Digest)
 					}
 					layer := static.NewLayer(bundleBytes, types.MediaType(bundle.BundleV03MediaType))
 					if err := remoteWriteLayer(o.TargetRepository, layer, o.ROpt...); err != nil {
