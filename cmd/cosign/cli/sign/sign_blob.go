@@ -17,18 +17,15 @@ package sign
 
 import (
 	"context"
-	"crypto"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"time"
 
-	"net/http"
-
 	"github.com/sigstore/cosign/v4/cmd/cosign/cli/options"
 	"github.com/sigstore/cosign/v4/cmd/cosign/cli/signcommon"
-	internal "github.com/sigstore/cosign/v4/internal/pkg/cosign"
 	"github.com/sigstore/cosign/v4/internal/pkg/cosign/tsa/client"
 	"github.com/sigstore/cosign/v4/internal/ui"
 	cbundle "github.com/sigstore/cosign/v4/pkg/cosign/bundle"
@@ -36,22 +33,20 @@ import (
 	"github.com/sigstore/sigstore/pkg/signature"
 )
 
-func getPayload(ctx context.Context, payloadPath string, hashFunction crypto.Hash) (internal.HashReader, func() error, error) {
+func getPayload(ctx context.Context, payloadPath string) (io.Reader, func() error, error) {
 	if payloadPath == "-" {
-		return internal.NewHashReader(os.Stdin, hashFunction), func() error { return nil }, nil
+		return os.Stdin, func() error { return nil }, nil
 	}
 	ui.Infof(ctx, "Using payload from: %s", payloadPath)
 	f, err := os.Open(filepath.Clean(payloadPath))
 	if err != nil {
-		return internal.HashReader{}, nil, err
+		return nil, nil, err
 	}
-	return internal.NewHashReader(f, hashFunction), f.Close, nil
+	return f, f.Close, nil
 }
 
 // nolint
 func SignBlobCmd(ctx context.Context, ro *options.RootOptions, ko options.KeyOpts, payloadPath, certPath, certChainPath string) error {
-	var payload internal.HashReader
-
 	ctx, cancel := context.WithTimeout(ctx, ro.Timeout)
 	defer cancel()
 
@@ -79,18 +74,13 @@ func SignBlobCmd(ctx context.Context, ro *options.RootOptions, ko options.KeyOpt
 		defer closer.Close()
 	}
 
-	hashFunction := signcommon.ProtoHashAlgoToHash(keypair.GetHashAlgorithm())
-	payload, closePayload, err := getPayload(ctx, payloadPath, hashFunction)
+	payload, closePayload, err := getPayload(ctx, payloadPath)
 	if err != nil {
 		return fmt.Errorf("getting payload: %w", err)
 	}
 	defer closePayload()
-	data, err := io.ReadAll(&payload)
-	if err != nil {
-		return fmt.Errorf("reading payload: %w", err)
-	}
 	content := &sign.PlainData{
-		Data: data,
+		DataReader: payload,
 	}
 
 	var tsaClientTransport http.RoundTripper
