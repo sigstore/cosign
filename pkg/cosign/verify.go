@@ -20,6 +20,7 @@ import (
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/sha256"
+	_ "crypto/sha512" // for crypto.SHA384 and crypto.SHA512
 	"crypto/x509"
 	"encoding/asn1"
 	"encoding/base64"
@@ -1699,7 +1700,7 @@ func bundleKey(bundleBody string) (string, error) {
 	}
 }
 
-func VerifySET(bundlePayload cbundle.RekorPayload, signature []byte, pub *ecdsa.PublicKey) error {
+func VerifySET(bundlePayload cbundle.RekorPayload, sig []byte, pub *ecdsa.PublicKey) error {
 	contents, err := json.Marshal(bundlePayload)
 	if err != nil {
 		return fmt.Errorf("marshaling: %w", err)
@@ -1710,8 +1711,11 @@ func VerifySET(bundlePayload cbundle.RekorPayload, signature []byte, pub *ecdsa.
 	}
 
 	// verify the SET against the public key
-	hash := sha256.Sum256(canonicalized)
-	if !ecdsa.VerifyASN1(pub, hash[:], signature) {
+	verifier, err := signature.LoadDefaultVerifier(pub)
+	if err != nil {
+		return fmt.Errorf("loading verifier: %w", err)
+	}
+	if err := verifier.VerifySignature(bytes.NewReader(sig), bytes.NewReader(canonicalized)); err != nil {
 		return &VerificationFailure{
 			fmt.Errorf("unable to verify SET"),
 		}

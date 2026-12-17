@@ -3123,3 +3123,155 @@ func TestVerifyImageSignatureTimestampThreshold(t *testing.T) {
 		})
 	}
 }
+
+func TestVerifySET(t *testing.T) {
+	ctx := t.Context()
+
+	newPayload := func(t *testing.T, pub crypto.PublicKey) bundle.RekorPayload {
+		t.Helper()
+		logID := "test-log-id"
+		if pub != nil {
+			var err error
+			logID, err = GetTransparencyLogID(pub)
+			require.NoError(t, err)
+		}
+		return bundle.RekorPayload{
+			Body:           base64.StdEncoding.EncodeToString([]byte("test-entry")),
+			IntegratedTime: 1700000000,
+			LogIndex:       42,
+			LogID:          logID,
+		}
+	}
+
+	tests := []struct {
+		name           string
+		setup          func(t *testing.T) (bundle.RekorPayload, []byte, *ecdsa.PublicKey)
+		wantErrSubstr  string
+		wantVerifyFail bool
+	}{
+		{
+			name: "ECDSA P-256 SHA-256",
+			setup: func(t *testing.T) (bundle.RekorPayload, []byte, *ecdsa.PublicKey) {
+				sv, priv, err := signature.NewECDSASignerVerifier(elliptic.P256(), rand.Reader, crypto.SHA256)
+				require.NoError(t, err)
+				payload := newPayload(t, &priv.PublicKey)
+				return payload, signEntry(ctx, t, sv, payload), &priv.PublicKey
+			},
+		},
+		{
+			name: "ECDSA P-384 SHA-384",
+			setup: func(t *testing.T) (bundle.RekorPayload, []byte, *ecdsa.PublicKey) {
+				sv, priv, err := signature.NewECDSASignerVerifier(elliptic.P384(), rand.Reader, crypto.SHA384)
+				require.NoError(t, err)
+				payload := newPayload(t, &priv.PublicKey)
+				return payload, signEntry(ctx, t, sv, payload), &priv.PublicKey
+			},
+		},
+		{
+			name: "ECDSA P-521 SHA-512",
+			setup: func(t *testing.T) (bundle.RekorPayload, []byte, *ecdsa.PublicKey) {
+				sv, priv, err := signature.NewECDSASignerVerifier(elliptic.P521(), rand.Reader, crypto.SHA512)
+				require.NoError(t, err)
+				payload := newPayload(t, &priv.PublicKey)
+				return payload, signEntry(ctx, t, sv, payload), &priv.PublicKey
+			},
+		},
+		{
+			name: "ECDSA P-384 signed with SHA-256 rejected",
+			setup: func(t *testing.T) (bundle.RekorPayload, []byte, *ecdsa.PublicKey) {
+				sv, priv, err := signature.NewECDSASignerVerifier(elliptic.P384(), rand.Reader, crypto.SHA256)
+				require.NoError(t, err)
+				payload := newPayload(t, &priv.PublicKey)
+				return payload, signEntry(ctx, t, sv, payload), &priv.PublicKey
+			},
+			wantErrSubstr:  "unable to verify SET",
+			wantVerifyFail: true,
+		},
+		{
+			name: "wrong ECDSA P-384 key",
+			setup: func(t *testing.T) (bundle.RekorPayload, []byte, *ecdsa.PublicKey) {
+				sv, _, err := signature.NewECDSASignerVerifier(elliptic.P384(), rand.Reader, crypto.SHA384)
+				require.NoError(t, err)
+				other, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+				require.NoError(t, err)
+				payload := newPayload(t, &other.PublicKey)
+				return payload, signEntry(ctx, t, sv, payload), &other.PublicKey
+			},
+			wantErrSubstr:  "unable to verify SET",
+			wantVerifyFail: true,
+		},
+		{
+			name: "invalid signature",
+			setup: func(t *testing.T) (bundle.RekorPayload, []byte, *ecdsa.PublicKey) {
+				priv, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+				require.NoError(t, err)
+				return newPayload(t, &priv.PublicKey), []byte("invalid"), &priv.PublicKey
+			},
+			wantErrSubstr:  "unable to verify SET",
+			wantVerifyFail: true,
+		},
+		{
+			name: "unsupported curve P-224",
+			setup: func(t *testing.T) (bundle.RekorPayload, []byte, *ecdsa.PublicKey) {
+				return newPayload(t, nil), []byte("sig"), &ecdsa.PublicKey{Curve: elliptic.P224()}
+			},
+			wantErrSubstr: "loading verifier",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			payload, sig, pub := tt.setup(t)
+			err := VerifySET(payload, sig, pub)
+			if tt.wantErrSubstr == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, tt.wantErrSubstr)
+			if tt.wantVerifyFail {
+				var vf *VerificationFailure
+				assert.ErrorAs(t, err, &vf)
+			}
+		})
+	}
+}
+
+func TestVerifyBundleWithP384RekorKey(t *testing.T) {
+	ctx := t.Context()
+	sigSV, _, err := signature.NewECDSASignerVerifier(elliptic.P256(), rand.Reader, crypto.SHA256)
+	require.NoError(t, err)
+
+	payload := []byte{1, 2, 3, 4}
+	sigBytes, err := sigSV.SignMessage(bytes.NewReader(payload))
+	require.NoError(t, err)
+	b64Sig := base64.StdEncoding.EncodeToString(sigBytes)
+
+	sigPubPEM, err := cryptoutils.MarshalPublicKeyToPEM(sigSV.Public())
+	require.NoError(t, err)
+
+	pe, err := proposedEntries(b64Sig, payload, sigPubPEM)
+	require.NoError(t, err)
+	entry, err := rtypes.UnmarshalEntry(pe[0])
+	require.NoError(t, err)
+	leaf, err := entry.Canonicalize(ctx)
+	require.NoError(t, err)
+
+	rekorSV, _, err := signature.NewECDSASignerVerifier(elliptic.P384(), rand.Reader, crypto.SHA384)
+	require.NoError(t, err)
+	rekorBundle := CreateTestBundle(ctx, t, rekorSV, leaf)
+
+	rekorPubPEM, err := cryptoutils.MarshalPublicKeyToPEM(rekorSV.Public())
+	require.NoError(t, err)
+	rekorPubKeys := NewTrustedTransparencyLogPubKeys()
+	require.NoError(t, rekorPubKeys.AddTransparencyLogPubKey(rekorPubPEM, tuf.Active))
+
+	ociSig, err := static.NewSignature(payload, b64Sig, static.WithBundle(rekorBundle))
+	require.NoError(t, err)
+
+	verified, err := VerifyBundle(ociSig, &CheckOpts{
+		SigVerifier:  sigSV,
+		RekorPubKeys: &rekorPubKeys,
+	})
+	require.NoError(t, err)
+	assert.True(t, verified)
+}
