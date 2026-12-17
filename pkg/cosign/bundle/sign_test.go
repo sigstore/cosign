@@ -153,13 +153,13 @@ func TestSignData_KeySelfVerification(t *testing.T) {
 		{name: "RSA PKCS1v15 2048", alg: protocommon.PublicKeyDetails_PKIX_RSA_PKCS1V15_2048_SHA256},
 	}
 
-	content := &sign.PlainData{Data: []byte("hello world")}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			kp, err := sign.NewEphemeralKeypair(&sign.EphemeralKeypairOptions{Algorithm: tc.alg})
 			if err != nil {
 				t.Fatalf("creating ephemeral keypair: %v", err)
 			}
+			content := &sign.PlainData{DataReader: bytes.NewReader([]byte("hello world"))}
 			bundleBytes, err := SignData(t.Context(), content, kp, "", nil, nil, sc, baseTM, SignOptions{})
 			if err != nil {
 				t.Fatalf("SignData failed: %v", err)
