@@ -33,6 +33,7 @@ import (
 	"testing"
 
 	protocommon "github.com/sigstore/protobuf-specs/gen/pb-go/common/v1"
+	"github.com/sigstore/sigstore-go/pkg/sign"
 	"github.com/sigstore/sigstore/pkg/cryptoutils"
 	"github.com/sigstore/sigstore/pkg/signature"
 )
@@ -452,5 +453,42 @@ func TestSignerVerifierKeypair_SignDigest_RealSigner(t *testing.T) {
 	}
 	if err := sv.VerifySignature(bytes.NewReader(sig), bytes.NewReader(data)); err != nil {
 		t.Fatalf("VerifySignature failed: %v", err)
+	}
+}
+
+func TestSignerVerifierKeypair_BundleUsesSignDigest(t *testing.T) {
+	ecdsaPriv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("failed to generate ecdsa key: %v", err)
+	}
+	sv := &mockSignerVerifier{pubKey: &ecdsaPriv.PublicKey}
+	kp, err := NewSignerVerifierKeypair(sv, nil)
+	if err != nil {
+		t.Fatalf("failed to create keypair: %v", err)
+	}
+
+	data := []byte("streamed bundle payload")
+	bundle, err := sign.Bundle(&sign.PlainData{DataReader: bytes.NewReader(data)}, kp, sign.BundleOptions{})
+	if err != nil {
+		t.Fatalf("sign.Bundle returned an error: %v", err)
+	}
+
+	// SignDigest passes a nil message reader to the underlying SignerVerifier,
+	// whereas the SignData fallback passes bytes.NewReader(data).
+	if sv.msg != nil {
+		t.Errorf("expected sign.Bundle to call SignDigest (nil message reader), got %T", sv.msg)
+	}
+	wantDigest := sha256.Sum256(data)
+	if !bytes.Equal(sv.digest, wantDigest[:]) {
+		t.Errorf("expected digest %x, got %x", wantDigest[:], sv.digest)
+	}
+	if sv.signerOpts == nil || sv.signerOpts.HashFunc() != crypto.SHA256 {
+		t.Errorf("expected crypto.SHA256 signer opts, got %v", sv.signerOpts)
+	}
+	if got := bundle.GetMessageSignature().GetMessageDigest().GetDigest(); !bytes.Equal(got, wantDigest[:]) {
+		t.Errorf("expected bundle digest %x, got %x", wantDigest[:], got)
+	}
+	if got := bundle.GetMessageSignature().GetSignature(); string(got) != "mock-signature" {
+		t.Errorf("expected bundle signature 'mock-signature', got %q", got)
 	}
 }
