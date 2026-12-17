@@ -15,6 +15,8 @@
 package cosign
 
 import (
+	"encoding/json"
+	"fmt"
 	"testing"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
@@ -98,5 +100,26 @@ func Test_IntotoSubjectClaimVerifier(t *testing.T) {
 		if got == nil && tc.shouldFail {
 			t.Error("Expected ClaimVerifier to fail but didn't: ")
 		}
+	}
+}
+
+// An envelope with both "payload" and "Payload" must be read by its exact key,
+// as the policy checks read it (GHSA-m887-h3mp-ww97).
+func Test_IntotoSubjectClaimVerifier_CaseSensitivePayload(t *testing.T) {
+	var matching, other map[string]any
+	if err := json.Unmarshal([]byte(validIntotoStatement), &matching); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(validIntotoStatementMissingSubject), &other); err != nil {
+		t.Fatal(err)
+	}
+	envelope := fmt.Sprintf(`{"payloadType":"application/vnd.in-toto+json","payload":%q,"Payload":%q,"signatures":[]}`,
+		other["payload"], matching["payload"])
+	ociSig, err := static.NewSignature([]byte(envelope), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := IntotoSubjectClaimVerifier(ociSig, validDigest, nil); err == nil {
+		t.Error("expected the subject check to read \"payload\", not \"Payload\"")
 	}
 }
