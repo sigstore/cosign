@@ -89,11 +89,11 @@ cosign sign [flags]
       --registry-cacert string                          path to the X.509 CA certificate file in PEM format to be used for the connection to the registry
       --registry-client-cert string                     path to the X.509 certificate file in PEM format to be used for the connection to the registry
       --registry-client-key string                      path to the X.509 private key file in PEM format to be used, together with the 'registry-client-cert' value, for the connection to the registry
-      --registry-password string                        registry basic auth password
+      --registry-password string                        registry basic auth password, sent to every registry the command contacts
       --registry-referrers-mode registryReferrersMode   mode for fetching references from the registry. allowed: legacy, oci-1-1
       --registry-server-name string                     SAN name to use as the 'ServerName' tls.Config field to verify the mTLS connection to the registry
-      --registry-token string                           registry bearer auth token
-      --registry-username string                        registry basic auth username
+      --registry-token string                           registry bearer auth token, sent to every registry the command contacts
+      --registry-username string                        registry basic auth username, sent to every registry the command contacts
       --signing-config string                           path to a signing config file
       --sk[=true|false]                                 whether to use a hardware security key
       --slot string                                     security key slot to use for generated key (default: signature) (authentication|signature|card-authentication|key-management)
