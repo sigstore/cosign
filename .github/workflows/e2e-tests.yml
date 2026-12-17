@@ -151,7 +151,7 @@ jobs:
         cache: false
 
     - name: Setup mirror
-      uses: chainguard-dev/actions/setup-mirror@c66754a60e304cf975e46082140547262fbe76f4 # v1.8.4
+      uses: chainguard-dev/actions/setup-mirror@6c11b2df20bd863e112f1e122e2b2e07248e8464 # v1.8.6
       with:
         mirror: mirror.gcr.io
 
@@ -262,4 +262,4 @@ jobs:
 
     - name: Collect diagnostics
       if: ${{ failure() }}
-      uses: chainguard-dev/actions/kind-diag@c66754a60e304cf975e46082140547262fbe76f4 # v1.8.4
+      uses: chainguard-dev/actions/kind-diag@6c11b2df20bd863e112f1e122e2b2e07248e8464 # v1.8.6
