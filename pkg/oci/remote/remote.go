@@ -131,12 +131,6 @@ func SBOMTag(ref name.Reference, opts ...Option) (name.Tag, error) {
 	return suffixTag(ref, o.SBOMSuffix, "-", o)
 }
 
-// DigestTag returns the name.Tag that associated SBOMs with a particular digest.
-func DigestTag(ref name.Reference, opts ...Option) (name.Tag, error) {
-	o := makeOptions(ref.Context(), opts...)
-	return suffixTag(ref, "", ":", o)
-}
-
 // DockerContentDigest fetches the Docker-Content-Digest header for the referenced tag,
 // which is required to delete the object in registry API v2.3 and greater.
 // See https://github.com/distribution/distribution/blob/main/docs/content/spec/api.md#deleting-an-image
