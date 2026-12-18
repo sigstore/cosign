@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/sigstore/cosign/v4/cmd/cosign/cli/options"
 	"github.com/sigstore/cosign/v4/internal/ui"
 	"github.com/sigstore/cosign/v4/pkg/cosign"
 	"github.com/sigstore/cosign/v4/pkg/cosign/pivkey"
@@ -235,4 +236,22 @@ func PrintVerification(ctx context.Context, verified []oci.Signature, output str
 // a Fulcio certificate either via a key or security key.
 func verifyOfflineWithKey(keyRef string, sk bool, co *cosign.CheckOpts) bool {
 	return (keyRef != "" || sk) && co.IgnoreTlog && !co.UseSignedTimestamps && co.TimestampThreshold <= 0
+}
+
+// hasCertConstraintFlags reports whether any certificate OIDC issuer or GitHub
+// workflow constraint flag is set. Both embedded CertVerifyOptions fields and
+// command-level shadowed fields are checked.
+func hasCertConstraintFlags(certOpts options.CertVerifyOptions, workflowTrigger, workflowSHA, workflowName, workflowRepository, workflowRef string) bool {
+	return certOpts.CertOidcIssuer != "" ||
+		certOpts.CertOidcIssuerRegexp != "" ||
+		certOpts.CertGithubWorkflowTrigger != "" ||
+		certOpts.CertGithubWorkflowSha != "" ||
+		certOpts.CertGithubWorkflowName != "" ||
+		certOpts.CertGithubWorkflowRepository != "" ||
+		certOpts.CertGithubWorkflowRef != "" ||
+		workflowTrigger != "" ||
+		workflowSHA != "" ||
+		workflowName != "" ||
+		workflowRepository != "" ||
+		workflowRef != ""
 }
