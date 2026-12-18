@@ -387,7 +387,7 @@ func VerifyImageAttestations(ctx context.Context, signedImgRef name.Reference, c
 	if err != nil {
 		return nil, false, err
 	}
-	return verifyImageAttestationsSigstoreBundles(ctx, bundles, hash, co)
+	return VerifyImageAttestationBundles(ctx, bundles, hash, co)
 }
 
 // VerifyLocalImageAttestations verifies attestations from a saved, local image, without any network calls,
@@ -399,7 +399,7 @@ func VerifyLocalImageAttestations(ctx context.Context, path string, co *CheckOpt
 		return nil, false, err
 	}
 
-	return verifyImageAttestationsSigstoreBundles(ctx, bundles, hash, co)
+	return VerifyImageAttestationBundles(ctx, bundles, hash, co)
 }
 
 // CheckExpiry confirms the time provided is within the valid period of the certificate and optionally
@@ -700,8 +700,9 @@ func getLocalBundleDescriptorsWithFilter(path string, isAttestation bool) ([]bun
 	return descriptors, &targetDigest, nil
 }
 
-// verifyImageAttestationsSigstoreBundles verifies attestations from attached sigstore bundles
-func verifyImageAttestationsSigstoreBundles(ctx context.Context, bundles []*sgbundle.Bundle, hash *v1.Hash, co *CheckOpts) (checkedAttestations []oci.Signature, atLeastOneBundleVerified bool, err error) {
+// VerifyImageAttestationBundles verifies attestations from sigstore bundles attached to
+// the image whose manifest digest is hash, returning the verified attestations.
+func VerifyImageAttestationBundles(ctx context.Context, bundles []*sgbundle.Bundle, hash *v1.Hash, co *CheckOpts) (checkedAttestations []oci.Signature, atLeastOneBundleVerified bool, err error) {
 	// Enforce this up front.
 	if co.SigVerifier == nil && co.TrustedMaterial == nil {
 		return nil, false, errors.New("one of verifier or trusted root is required")
