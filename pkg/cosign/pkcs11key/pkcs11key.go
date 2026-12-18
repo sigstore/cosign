@@ -18,7 +18,6 @@
 package pkcs11key
 
 import (
-	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/rand"
@@ -254,21 +253,6 @@ func (k *Key) Verifier() (signature.Verifier, error) {
 		return nil, SignerNotSet
 	}
 	return k, nil
-}
-
-func (k *Key) Sign(ctx context.Context, rawPayload []byte) ([]byte, []byte, error) {
-	hf, err := k.defaultHash()
-	if err != nil {
-		return nil, nil, err
-	}
-	h := hf.New()
-	h.Write(rawPayload)
-	digest := h.Sum(nil)
-	sig, err := k.signer.Sign(rand.Reader, digest, hf)
-	if err != nil {
-		return nil, nil, err
-	}
-	return sig, digest, err
 }
 
 func (k *Key) SignMessage(message io.Reader, opts ...signature.SignOption) ([]byte, error) {

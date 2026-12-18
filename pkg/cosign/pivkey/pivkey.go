@@ -18,7 +18,6 @@
 package pivkey
 
 import (
-	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/rand"
@@ -257,16 +256,6 @@ func (k *Key) SignerVerifier() (signature.SignerVerifier, error) {
 	k.Priv = privKey
 
 	return k, nil
-}
-
-func (k *Key) Sign(ctx context.Context, rawPayload []byte) ([]byte, []byte, error) {
-	signer := k.Priv.(crypto.Signer)
-	h := sha256.Sum256(rawPayload)
-	sig, err := signer.Sign(rand.Reader, h[:], crypto.SHA256)
-	if err != nil {
-		return nil, nil, err
-	}
-	return sig, h[:], err
 }
 
 func (k *Key) SignMessage(message io.Reader, opts ...signature.SignOption) ([]byte, error) {
