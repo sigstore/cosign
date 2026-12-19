@@ -134,6 +134,9 @@ func rekorEntry(checksum NamedHash, signature, pubKey []byte) hashedrekord_v001.
 }
 
 func ComputeLeafHash(e *models.LogEntryAnon) ([]byte, error) {
+	if e == nil {
+		return nil, errors.New("tlog entry not provided")
+	}
 	bodyStr, ok := e.Body.(string)
 	if !ok {
 		return nil, fmt.Errorf("invalid body type: expected string, got %T", e.Body)
