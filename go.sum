@@ -354,8 +354,8 @@ github.com/go-openapi/testify/v2 v2.8.2 h1:CD2nIL/Nl3FK4XAxfC2qdZR3mSF+8XalXE4P7
 github.com/go-openapi/testify/v2 v2.8.2/go.mod h1:4gUN8jC+RqOE2qjW/vDmfyTvl5BCht4qL7oca0odrak=
 github.com/go-openapi/validate v1.0.3 h1:07+o8E9v1LRSOO9iRxInfwFM8dfq4PKsPrKwj7+pnHM=
 github.com/go-openapi/validate v1.0.3/go.mod h1:BiEiYjD/jl+RVbk6wGF3vy+pQrnQLMBEzBvAoJ1U92o=
-github.com/go-piv/piv-go/v2 v2.6.0 h1:/Z+uqlv5luC8aqLh/uO05egk23UH4KT/ldvPHXpnKls=
-github.com/go-piv/piv-go/v2 v2.6.0/go.mod h1:gcsS2WGbToZk5PwtsCIlCWzV/R+r/wN+Xi+6O6IlU3c=
+github.com/go-piv/piv-go/v2 v2.7.0 h1:pt4y2I4Kv3iFgmMGRAIwG3JRJa6NHy+pMPlerTFo/Io=
+github.com/go-piv/piv-go/v2 v2.7.0/go.mod h1:gcsS2WGbToZk5PwtsCIlCWzV/R+r/wN+Xi+6O6IlU3c=
 github.com/go-quicktest/qt v1.102.0 h1:HSQxCeh5YZH3EL3W39ixjtyaEhcWSXQHtHnMBzSs474=
 github.com/go-quicktest/qt v1.102.0/go.mod h1:p4lGIVX+8Wa6ZPNDvqcxq36XpUDLh42FLetFU7odllI=
 github.com/go-rod/rod v0.116.2 h1:A5t2Ky2A+5eD/ZJQr1EfsQSe5rms5Xof/qj296e+ZqA=
