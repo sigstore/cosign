@@ -29,19 +29,22 @@ import (
 
 	"github.com/sigstore/cosign/v4/pkg/cosign"
 	protocommon "github.com/sigstore/protobuf-specs/gen/pb-go/common/v1"
+	"github.com/sigstore/sigstore-go/pkg/sign"
 	"github.com/sigstore/sigstore/pkg/cryptoutils"
 	"github.com/sigstore/sigstore/pkg/signature"
 	signatureoptions "github.com/sigstore/sigstore/pkg/signature/options"
 )
 
 // SignerVerifierKeypair is a wrapper around a SignerVerifier that implements
-// sigstore-go's Keypair interface.
+// sigstore-go's Keypair and DigestKeypair interfaces.
 type SignerVerifierKeypair struct {
 	sv     signature.SignerVerifier
 	hint   []byte
 	keyAlg string
 	sigAlg signature.AlgorithmDetails
 }
+
+var _ sign.DigestKeypair = (*SignerVerifierKeypair)(nil)
 
 // NewSignerVerifierKeypair creates a new SignerVerifierKeypair from a SignerVerifier.
 func NewSignerVerifierKeypair(sv signature.SignerVerifier, defaultLoadOptions *[]signature.LoadOption) (*SignerVerifierKeypair, error) {
@@ -141,6 +144,23 @@ func (k *SignerVerifierKeypair) SignData(ctx context.Context, data []byte) ([]by
 		return nil, nil, err
 	}
 	return sig, digest, nil
+}
+
+// SignDigest signs a precomputed digest with the SignerVerifier.
+func (k *SignerVerifierKeypair) SignDigest(ctx context.Context, digest []byte) ([]byte, error) {
+	hashType := k.sigAlg.GetHashType()
+	if hashType == crypto.Hash(0) {
+		return nil, fmt.Errorf("algorithm %s does not support signing precomputed digests", k.sigAlg.GetSignatureAlgorithm())
+	}
+	if len(digest) != hashType.Size() {
+		return nil, fmt.Errorf("digest length %d does not match %s size %d", len(digest), hashType, hashType.Size())
+	}
+	return k.sv.SignMessage(
+		nil,
+		signatureoptions.WithContext(ctx),
+		signatureoptions.WithDigest(digest),
+		signatureoptions.WithCryptoSignerOpts(hashType),
+	)
 }
 
 // Close closes the underlying SignerVerifier if it has a Close() method.

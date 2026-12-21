@@ -15,9 +15,11 @@
 package sign
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
@@ -32,6 +34,8 @@ import (
 	"github.com/sigstore/cosign/v4/internal/test"
 	"github.com/sigstore/cosign/v4/pkg/cosign"
 	protobundle "github.com/sigstore/protobuf-specs/gen/pb-go/bundle/v1"
+	"github.com/sigstore/sigstore/pkg/cryptoutils"
+	"github.com/sigstore/sigstore/pkg/signature"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
@@ -53,6 +57,7 @@ func TestSignBlobCmd(t *testing.T) {
 		t.Fatalf("unexpected error %v", err)
 	}
 	assertOfflineBundle(t, bundlePath)
+	assertBundleSignature(t, bundlePath, keys.PublicBytes, blob)
 
 	// Test signing with a certificate
 	rootCert, rootKey, _ := test.GenerateRootCa()
@@ -115,6 +120,43 @@ func TestSignBlobCmd(t *testing.T) {
 	assertEd25519Sig(t, pub, blob, readBundleSignature(t, bundlePath))
 }
 
+func TestSignBlobCmd_Stdin(t *testing.T) {
+	td := t.TempDir()
+	bundlePath := filepath.Join(td, "bundle.sigstore.json")
+
+	keys, err := cosign.GenerateKeyPair(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyRef := writeFile(t, td, string(keys.PrivateBytes), "key.pem")
+
+	blob := []byte("streamed stdin payload")
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	origStdin := os.Stdin
+	os.Stdin = r
+	t.Cleanup(func() {
+		os.Stdin = origStdin
+		_ = r.Close()
+	})
+	if _, err := w.Write(blob); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	rootOpts := &options.RootOptions{}
+	keyOpts := options.KeyOpts{KeyRef: keyRef, BundlePath: bundlePath}
+	if err := SignBlobCmd(t.Context(), rootOpts, keyOpts, "-", "", ""); err != nil {
+		t.Fatalf("unexpected error %v", err)
+	}
+	assertOfflineBundle(t, bundlePath)
+	assertBundleSignature(t, bundlePath, keys.PublicBytes, blob)
+}
+
 func writeFile(t *testing.T, td string, blob string, name string) string {
 	// Write blob to disk
 	blobPath := filepath.Join(td, name)
@@ -165,6 +207,37 @@ func assertOfflineBundle(t *testing.T, bundlePath string) {
 	}
 	if n := len(vm.GetTimestampVerificationData().GetRfc3161Timestamps()); n != 0 {
 		t.Errorf("expected no RFC 3161 timestamps, got %d", n)
+	}
+}
+
+func assertBundleSignature(t *testing.T, bundlePath string, pubKeyPEM, payload []byte) {
+	t.Helper()
+	bundleBytes, err := os.ReadFile(bundlePath)
+	if err != nil {
+		t.Fatalf("failed to read bundle: %v", err)
+	}
+	var bundle protobundle.Bundle
+	if err := protojson.Unmarshal(bundleBytes, &bundle); err != nil {
+		t.Fatalf("failed to unmarshal bundle: %v", err)
+	}
+	ms := bundle.GetMessageSignature()
+	if ms == nil {
+		t.Fatal("expected message signature in bundle")
+	}
+	wantDigest := sha256.Sum256(payload)
+	if !bytes.Equal(ms.GetMessageDigest().GetDigest(), wantDigest[:]) {
+		t.Fatalf("digest mismatch: got %x, want %x", ms.GetMessageDigest().GetDigest(), wantDigest[:])
+	}
+	pubKey, err := cryptoutils.UnmarshalPEMToPublicKey(pubKeyPEM)
+	if err != nil {
+		t.Fatalf("failed to unmarshal public key: %v", err)
+	}
+	verifier, err := signature.LoadDefaultVerifier(pubKey)
+	if err != nil {
+		t.Fatalf("failed to load verifier: %v", err)
+	}
+	if err := verifier.VerifySignature(bytes.NewReader(ms.GetSignature()), bytes.NewReader(payload)); err != nil {
+		t.Fatalf("signature verification failed: %v", err)
 	}
 }
 

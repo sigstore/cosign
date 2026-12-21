@@ -15,10 +15,7 @@
 package cosign
 
 import (
-	"crypto"
 	"errors"
-	"hash"
-	"io"
 	"io/fs"
 	"os"
 )
@@ -37,67 +34,3 @@ func FileExists(filename string) (bool, error) {
 	}
 	return !info.IsDir(), nil
 }
-
-// HashReader hashes while it reads.
-type HashReader struct {
-	r  io.Reader
-	h  hash.Hash
-	ch crypto.Hash
-}
-
-func NewHashReader(r io.Reader, ch crypto.Hash) HashReader {
-	if ch == 0 {
-		return HashReader{
-			r:  r,
-			h:  nil,
-			ch: ch,
-		}
-	}
-	h := ch.New()
-	return HashReader{
-		r:  io.TeeReader(r, h),
-		h:  h,
-		ch: ch,
-	}
-}
-
-// Read implements io.Reader.
-func (h *HashReader) Read(p []byte) (n int, err error) { return h.r.Read(p) }
-
-// Sum implements hash.Hash.
-func (h *HashReader) Sum(p []byte) []byte {
-	if h.h == nil {
-		return nil
-	}
-	return h.h.Sum(p)
-}
-
-// Reset implements hash.Hash.
-func (h *HashReader) Reset() {
-	if h.h == nil {
-		return
-	}
-	h.h.Reset()
-}
-
-// Size implements hash.Hash.
-func (h *HashReader) Size() int {
-	if h.h == nil {
-		return 0
-	}
-	return h.h.Size()
-}
-
-// BlockSize implements hash.Hash.
-func (h *HashReader) BlockSize() int {
-	if h.h == nil {
-		return 0
-	}
-	return h.h.BlockSize()
-}
-
-// Write implements hash.Hash
-func (h *HashReader) Write(p []byte) (int, error) { return 0, errors.New("not implemented") } //nolint: revive
-
-// HashFunc implements cosign.NamedHash
-func (h *HashReader) HashFunc() crypto.Hash { return h.ch }
