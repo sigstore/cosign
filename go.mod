@@ -12,7 +12,7 @@ require (
 	github.com/eclipse-keypont/crypto11 v1.6.8
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/go-openapi/strfmt v0.28.1
-	github.com/go-piv/piv-go/v2 v2.6.0
+	github.com/go-piv/piv-go/v2 v2.7.0
 	github.com/google/certificate-transparency-go v1.5.0
 	github.com/google/go-cmp v0.7.1-0.20261029223239-5deca1c7dab7
 	github.com/google/go-containerregistry v0.22.1
