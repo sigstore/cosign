@@ -47,9 +47,6 @@ var publicKeyExts = []string{
 var signatureExts = []string{
 	"sig",
 }
-var wasmExts = []string{
-	"wasm",
-}
 
 var securityKeySlots = []string{
 	"authentication",
