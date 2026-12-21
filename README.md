@@ -219,7 +219,7 @@ See [the documentation](https://docs.sigstore.dev/cosign/signing/other_types/) f
 
 ### Blobs
 
-You can publish an artifact with `cosign upload blob`:
+You can publish an artifact with [ORAS](https://oras.land):
 
 ```shell
 $ echo "my first artifact" > artifact
@@ -228,10 +228,7 @@ c69d72c98b55258f9026f984e4656f0e9fd3ef024ea3fac1d7e5c7e6249f1626
 $ BLOB_NAME=my-artifact-$(uuidgen | head -c 8 | tr 'A-Z' 'a-z')
 $ BLOB_URI=ttl.sh/$BLOB_NAME:1h
 
-$ BLOB_URI_DIGEST=$(cosign upload blob -f artifact $BLOB_URI) && echo "$BLOB_URI_DIGEST"
-Uploading file from [artifact] to [ttl.sh/my-artifact-f42c22e0:5m] with media type [text/plain]
-File [artifact] is available directly at [ttl.sh/v2/my-artifact-f42c22e0/blobs/sha256:c69d72c98b55258f9026f984e4656f0e9fd3ef024ea3fac1d7e5c7e6249f1626]
-Uploaded image to:
+$ BLOB_URI_DIGEST=$(oras push --format go-template='{{.reference}}' $BLOB_URI artifact:text/plain) && echo "$BLOB_URI_DIGEST"
 ttl.sh/my-artifact-f42c22e0@sha256:790d47850411e902aabebc3a684eeb78fcae853d4dd6e1cc554d70db7f05f99f
 ```
 
@@ -283,11 +280,13 @@ Pushing signature to: us.gcr.io/dlorenc-vmtest2/demo:sha256-124e1fdee94fe5c5f902
 
 Web Assembly Modules can also be stored in an OCI registry, using this [specification](https://github.com/solo-io/wasm/tree/master/spec).
 
-Cosign can upload these using the `cosign wasm upload` command:
+You can upload these with [ORAS](https://oras.land):
 
 ```shell
-$ cosign upload wasm -f hello.wasm us.gcr.io/dlorenc-vmtest2/wasm
-$ cosign sign --key cosign.key us.gcr.io/dlorenc-vmtest2/wasm@sha256:9e7a511fb3130ee4641baf1adc0400bed674d4afc3f1b81bb581c3c8f613f812
+$ echo '{}' > config.json
+$ WASM_URI_DIGEST=$(oras push --format go-template='{{.reference}}' us.gcr.io/dlorenc-vmtest2/wasm:latest --config config.json:application/vnd.wasm.config.v1+json hello.wasm:application/vnd.wasm.content.layer.v1+wasm) && echo "$WASM_URI_DIGEST"
+us.gcr.io/dlorenc-vmtest2/wasm@sha256:9e7a511fb3130ee4641baf1adc0400bed674d4afc3f1b81bb581c3c8f613f812
+$ cosign sign --key cosign.key "$WASM_URI_DIGEST"
 Enter password for private key:
 tlog entry created with index: 5198
 Pushing signature to: us.gcr.io/dlorenc-vmtest2/wasm:sha256-9e7a511fb3130ee4641baf1adc0400bed674d4afc3f1b81bb581c3c8f613f812.sig
