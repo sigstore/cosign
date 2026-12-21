@@ -93,11 +93,13 @@ func PrintVerificationHeader(ctx context.Context, imgRef string, co *cosign.Chec
 		}
 		ui.Infof(ctx, "  - The cosign claims were validated")
 	}
-	if bundleVerified {
-		ui.Infof(ctx, "  - Existence of the claims in the transparency log was verified offline")
-	} else if co.RekorClient != nil {
-		ui.Infof(ctx, "  - The claims were present in the transparency log")
-		ui.Infof(ctx, "  - The signatures were integrated into the transparency log when the certificate was valid")
+	if !co.IgnoreTlog {
+		if bundleVerified {
+			ui.Infof(ctx, "  - Existence of the claims in the transparency log was verified offline")
+		} else if co.RekorClient != nil {
+			ui.Infof(ctx, "  - The claims were present in the transparency log")
+			ui.Infof(ctx, "  - The signatures were integrated into the transparency log when the certificate was valid")
+		}
 	}
 	if co.SigVerifier != nil {
 		ui.Infof(ctx, "  - The signatures were verified against the specified public key")
