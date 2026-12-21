@@ -94,6 +94,66 @@ func TestVerifyAttestationMutuallyExclusiveFlags(t *testing.T) {
 			},
 			expectedError: &options.KeyParseError{},
 		},
+		{
+			name: "both key and cert oidc issuer",
+			cmd: VerifyAttestationCommand{
+				KeyRef: "key.pub",
+				CertVerifyOptions: options.CertVerifyOptions{
+					CertOidcIssuer: "https://token.actions.githubusercontent.com",
+				},
+			},
+			expectedError: &options.KeyAndIdentityParseError{},
+		},
+		{
+			name: "both key and cert oidc issuer regexp",
+			cmd: VerifyAttestationCommand{
+				KeyRef: "key.pub",
+				CertVerifyOptions: options.CertVerifyOptions{
+					CertOidcIssuerRegexp: "^https://token\\.actions\\.githubusercontent\\.com$",
+				},
+			},
+			expectedError: &options.KeyAndIdentityParseError{},
+		},
+		{
+			name: "both key and cert github workflow trigger",
+			cmd: VerifyAttestationCommand{
+				KeyRef:                    "key.pub",
+				CertGithubWorkflowTrigger: "push",
+			},
+			expectedError: &options.KeyAndIdentityParseError{},
+		},
+		{
+			name: "both key and cert github workflow sha",
+			cmd: VerifyAttestationCommand{
+				KeyRef:                "key.pub",
+				CertGithubWorkflowSha: "deadbeef",
+			},
+			expectedError: &options.KeyAndIdentityParseError{},
+		},
+		{
+			name: "both key and cert github workflow name",
+			cmd: VerifyAttestationCommand{
+				KeyRef:                 "key.pub",
+				CertGithubWorkflowName: "release",
+			},
+			expectedError: &options.KeyAndIdentityParseError{},
+		},
+		{
+			name: "both key and cert github workflow repository",
+			cmd: VerifyAttestationCommand{
+				KeyRef:                       "key.pub",
+				CertGithubWorkflowRepository: "org/repo",
+			},
+			expectedError: &options.KeyAndIdentityParseError{},
+		},
+		{
+			name: "both key and cert github workflow ref",
+			cmd: VerifyAttestationCommand{
+				KeyRef:                "key.pub",
+				CertGithubWorkflowRef: "refs/heads/main",
+			},
+			expectedError: &options.KeyAndIdentityParseError{},
+		},
 	}
 
 	for _, tt := range tts {
