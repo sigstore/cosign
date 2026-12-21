@@ -106,4 +106,19 @@ func TestComputeLeafHash(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("nil entry", func(t *testing.T) {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Fatalf("unexpected panic: %v", r)
+			}
+		}()
+		_, err := ComputeLeafHash(nil)
+		if err == nil {
+			t.Fatalf("expected error, got nil")
+		}
+		if !strings.Contains(err.Error(), "tlog entry not provided") {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
 }
