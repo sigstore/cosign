@@ -77,7 +77,7 @@ jobs:
       run: echo "SCAFFOLDING_RELEASE_VERSION=$(awk '/sigstore\/scaffolding\/actions\/setup@/{print $NF; exit}' .github/workflows/kind-verify-attestation.yaml)" >> $GITHUB_ENV
 
     - name: Install cluster + sigstore
-      uses: sigstore/scaffolding/actions/setup@56c04bba6ea9340461c9e9106a6b9b7ce5cda324 # v0.7.42
+      uses: sigstore/scaffolding/actions/setup@0908404cc0fe5a89d406a27069ad01142e67f261 # v0.7.45
       with:
         k8s-version: ${{ matrix.k8s-version }}
         version: ${{ env.SCAFFOLDING_RELEASE_VERSION }}
