@@ -117,13 +117,16 @@ func WriteSignedImageIndexImages(ref name.Reference, sii oci.SignedImageIndex, d
 	}
 
 	for _, file := range files {
+		if !file.Type().IsRegular() {
+			continue
+		}
 		h, err := v1.NewHash("sha256:" + file.Name())
 		if err != nil {
 			continue // not a blob
 		}
 		fd, err := lp.Blob(h)
 		if err != nil {
-			continue // not a readable regular file, so never a referrer manifest
+			return fmt.Errorf("reading layout blob: %w", err)
 		}
 		manifest, err := v1.ParseManifest(fd)
 		fd.Close()

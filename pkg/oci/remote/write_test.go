@@ -18,8 +18,10 @@ package remote
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -1014,5 +1016,51 @@ func TestWriteSignedImageIndexImages_RefusesMismatchedBundleBlob(t *testing.T) {
 	err = WriteSignedImageIndexImages(ref, stubSignedImageIndex{}, dir)
 	if err == nil || !strings.Contains(err.Error(), "does not match its digest") {
 		t.Fatalf("WriteSignedImageIndexImages() = %v, want digest mismatch error", err)
+	}
+}
+
+func TestWriteSignedImageIndexImages_SkipsNonBlobEntries(t *testing.T) {
+	dir := t.TempDir()
+	blobDir := filepath.Join(dir, "blobs", "sha256")
+	if err := os.MkdirAll(filepath.Join(blobDir, strings.Repeat("a", 64)), 0o755); err != nil {
+		t.Fatalf("MkdirAll() = %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(blobDir, "not-a-digest"), []byte("{}"), 0o644); err != nil {
+		t.Fatalf("WriteFile() = %v", err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "missing"), filepath.Join(blobDir, strings.Repeat("b", 64))); err != nil {
+		t.Logf("symlinks not supported here: %v", err)
+	}
+
+	ref, err := name.NewDigest("gcr.io/test/image@sha256:ef637aabc052029acfd192d8ed6674a5249a8783e551c08db71e321ca11b421d")
+	if err != nil {
+		t.Fatalf("name.NewDigest() = %v", err)
+	}
+	if err := WriteSignedImageIndexImages(ref, stubSignedImageIndex{}, dir); err != nil {
+		t.Fatalf("WriteSignedImageIndexImages() = %v, want entries that are not blobs skipped", err)
+	}
+}
+
+func TestWriteSignedImageIndexImages_ReturnsBlobAccessError(t *testing.T) {
+	dir := t.TempDir()
+	blobDir := filepath.Join(dir, "blobs", "sha256")
+	if err := os.MkdirAll(blobDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll() = %v", err)
+	}
+	blob := filepath.Join(blobDir, strings.Repeat("a", 64))
+	if err := os.WriteFile(blob, []byte("{}"), 0o000); err != nil {
+		t.Fatalf("WriteFile() = %v", err)
+	}
+	if f, err := os.Open(blob); err == nil {
+		f.Close()
+		t.Skip("file permissions are not enforced here")
+	}
+
+	ref, err := name.NewDigest("gcr.io/test/image@sha256:ef637aabc052029acfd192d8ed6674a5249a8783e551c08db71e321ca11b421d")
+	if err != nil {
+		t.Fatalf("name.NewDigest() = %v", err)
+	}
+	if err := WriteSignedImageIndexImages(ref, stubSignedImageIndex{}, dir); !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("WriteSignedImageIndexImages() = %v, want permission error", err)
 	}
 }
