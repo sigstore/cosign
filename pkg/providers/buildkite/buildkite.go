@@ -20,8 +20,8 @@ import (
 	"net/http"
 	"os"
 
-	"github.com/buildkite/agent/v3/api"
-	"github.com/buildkite/agent/v3/logger"
+	"github.com/buildkite/agent/v4/api"
+	"github.com/buildkite/agent/v4/logger"
 	"github.com/sigstore/cosign/v4/pkg/cosign/env"
 	"github.com/sigstore/cosign/v4/pkg/providers"
 )
