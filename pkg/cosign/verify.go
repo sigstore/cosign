@@ -32,12 +32,12 @@ import (
 
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
-	ggcrlayout "github.com/google/go-containerregistry/pkg/v1/layout"
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 	"github.com/nozzle/throttler"
 	"github.com/sigstore/cosign/v4/internal/pkg/cosign"
 	"github.com/sigstore/cosign/v4/internal/ui"
 	"github.com/sigstore/cosign/v4/pkg/oci"
+	"github.com/sigstore/cosign/v4/pkg/oci/layout"
 	ociremote "github.com/sigstore/cosign/v4/pkg/oci/remote"
 	"github.com/sigstore/cosign/v4/pkg/oci/static"
 	"github.com/sigstore/cosign/v4/pkg/types"
@@ -624,14 +624,9 @@ func getLocalBundleDescriptors(path string) ([]bundleDescriptor, *v1.Hash, error
 }
 
 func getLocalBundleDescriptorsWithFilter(path string, isAttestation bool) ([]bundleDescriptor, *v1.Hash, error) {
-	p, err := ggcrlayout.FromPath(path)
+	ii, err := layout.SignedImageIndex(path)
 	if err != nil {
 		return nil, nil, fmt.Errorf("loading OCI layout from %s: %w", path, err)
-	}
-
-	ii, err := p.ImageIndex()
-	if err != nil {
-		return nil, nil, fmt.Errorf("getting image index: %w", err)
 	}
 
 	manifest, err := ii.IndexManifest()
