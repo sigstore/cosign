@@ -76,7 +76,7 @@ jobs:
         run: go test -covermode atomic -coverprofile coverage.txt $(go list ./... | grep -v third_party/)
 
       - name: Upload Coverage Report
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           env_vars: OS
 
@@ -185,7 +185,7 @@ jobs:
 
       - name: Collect diagnostics
         if: ${{ failure() }}
-        uses: chainguard-dev/actions/kind-diag@6c11b2df20bd863e112f1e122e2b2e07248e8464 # v1.8.6
+        uses: chainguard-dev/actions/kind-diag@eb10cf748eddaeeef43f501a721d60a34ab90e1a # v1.8.7
 
   e2e-windows-powershell-tests:
     name: Run PowerShell E2E tests
