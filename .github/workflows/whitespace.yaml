@@ -38,8 +38,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: chainguard-dev/actions/trailing-space@6c11b2df20bd863e112f1e122e2b2e07248e8464 # v1.8.6
+      - uses: chainguard-dev/actions/trailing-space@eb10cf748eddaeeef43f501a721d60a34ab90e1a # v1.8.7
         if: ${{ always() }}
 
-      - uses: chainguard-dev/actions/eof-newline@6c11b2df20bd863e112f1e122e2b2e07248e8464 # v1.8.6
+      - uses: chainguard-dev/actions/eof-newline@eb10cf748eddaeeef43f501a721d60a34ab90e1a # v1.8.7
         if: ${{ always() }}
