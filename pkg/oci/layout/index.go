@@ -33,6 +33,8 @@ const (
 )
 
 // SignedImageIndex provides access to a local index reference, and its signatures.
+// It returns an error if the layout has more than one image or image index entry,
+// because callers could then disagree about which one is the signed entity.
 func SignedImageIndex(path string) (oci.SignedImageIndex, error) {
 	p, err := layout.FromPath(path)
 	if err != nil {
@@ -41,6 +43,19 @@ func SignedImageIndex(path string) (oci.SignedImageIndex, error) {
 	ii, err := p.ImageIndex()
 	if err != nil {
 		return nil, err
+	}
+	manifest, err := ii.IndexManifest()
+	if err != nil {
+		return nil, err
+	}
+	roots := 0
+	for _, m := range manifest.Manifests {
+		if kind := m.Annotations[kindAnnotation]; kind == imageAnnotation || kind == imageIndexAnnotation {
+			roots++
+		}
+	}
+	if roots > 1 {
+		return nil, fmt.Errorf("index.json has %d image or image index entries, expected at most one", roots)
 	}
 	return &index{
 		v1Index: ii,

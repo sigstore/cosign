@@ -670,3 +670,27 @@ func TestGetLocalBundles_TamperedTargetManifestBlob(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "target manifest digest mismatch")
 }
+
+func TestLocalBundles_RefuseMultipleRoots(t *testing.T) {
+	tmp := createV3BundleLayout(t)
+
+	hasBundles, err := HasLocalBundles(tmp)
+	require.NoError(t, err)
+	require.True(t, hasBundles)
+
+	// Add an unsigned image index next to the signed image
+	idx, err := random.Index(100, 1, 1)
+	require.NoError(t, err)
+	p, err := ggcrlayout.FromPath(tmp)
+	require.NoError(t, err)
+	require.NoError(t, p.AppendIndex(idx, ggcrlayout.WithAnnotations(
+		map[string]string{"kind": "dev.cosignproject.cosign/imageIndex"},
+	)))
+
+	_, err = HasLocalBundles(tmp)
+	require.ErrorContains(t, err, "expected at most one")
+	_, _, err = GetLocalBundles(tmp)
+	require.ErrorContains(t, err, "expected at most one")
+	_, _, err = getLocalAttestationBundleDescriptors(tmp)
+	require.ErrorContains(t, err, "expected at most one")
+}
