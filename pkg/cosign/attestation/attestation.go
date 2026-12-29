@@ -49,6 +49,10 @@ const (
 	OpenVexNamespace = "https://openvex.dev/ns"
 )
 
+// errNullPredicate is returned when a predicate that must be a JSON object is
+// the JSON literal null.
+var errNullPredicate = errors.New("predicate must be a JSON object, got null")
+
 type Statement struct {
 	*in_toto_attest.Statement
 	// Catch legacy string predicates to preserve exact byte marshaling
@@ -165,6 +169,9 @@ type GenerateOpts struct {
 // GenerateStatement returns an in-toto statement based on the provided
 // predicate type (custom|slsaprovenance|slsaprovenance02|slsaprovenance1|spdx|spdxjson|cyclonedx|link).
 func GenerateStatement(opts GenerateOpts) (*Statement, error) {
+	if opts.Predicate == nil {
+		return nil, errors.New("predicate reader cannot be nil")
+	}
 	predicate, err := io.ReadAll(opts.Predicate)
 	if err != nil {
 		return nil, err
@@ -278,6 +285,9 @@ func generateCustomPredicate(rawPayload []byte, customType, timestamp string) (m
 	var result map[string]any
 	if err := json.Unmarshal(rawPayload, &result); err != nil {
 		return nil, fmt.Errorf("invalid JSON payload for predicate type %s: %w", customType, err)
+	}
+	if result == nil {
+		return nil, errNullPredicate
 	}
 
 	return result, nil
@@ -410,6 +420,9 @@ func generateOpenVexStatement(rawPayload []byte, digest string, repo string) (*S
 	if err := json.Unmarshal(rawPayload, &data); err != nil {
 		return nil, err
 	}
+	if data == nil {
+		return nil, errNullPredicate
+	}
 	dataObj, err := structpb.NewStruct(data)
 	if err != nil {
 		return nil, err
@@ -448,6 +461,9 @@ func generateSPDXStatement(rawPayload []byte, digest string, repo string, parseJ
 		if err := json.Unmarshal(rawPayload, &data); err != nil {
 			return nil, err
 		}
+		if data == nil {
+			return nil, errNullPredicate
+		}
 		dataObj, err := structpb.NewStruct(data)
 		if err != nil {
 			return nil, err
@@ -466,6 +482,9 @@ func generateCycloneDXStatement(rawPayload []byte, digest string, repo string) (
 	var data map[string]any
 	if err := json.Unmarshal(rawPayload, &data); err != nil {
 		return nil, err
+	}
+	if data == nil {
+		return nil, errNullPredicate
 	}
 	dataObj, err := structpb.NewStruct(data)
 	if err != nil {
@@ -494,6 +513,9 @@ func checkRequiredJSONFields(rawPayload []byte, typ reflect.Type) error {
 	var tmp map[string]any
 	if err := json.Unmarshal(rawPayload, &tmp); err != nil {
 		return err
+	}
+	if tmp == nil {
+		return errNullPredicate
 	}
 	// Create list of json tags, e.g. `json:"_type"`
 	attributeCount := typ.NumField()
