@@ -23,7 +23,6 @@ import (
 	"fmt"
 
 	"github.com/in-toto/in-toto-golang/in_toto"
-	"github.com/sigstore/cosign/v4/cmd/cosign/cli/options"
 	"github.com/sigstore/cosign/v4/pkg/cosign/attestation"
 	"github.com/sigstore/cosign/v4/pkg/oci"
 )
@@ -59,7 +58,7 @@ func AttestationToPayloadJSON(_ context.Context, predicateType string, verifiedA
 	if predicateType == "" {
 		return nil, "", errors.New("missing predicate type")
 	}
-	predicateURI, ok := options.PredicateTypeMap[predicateType]
+	predicateURI, ok := attestation.PredicateTypeMap[predicateType]
 	if !ok {
 		// Not a custom one, use it as is.
 		predicateURI = predicateType
@@ -105,12 +104,12 @@ func AttestationToPayloadJSON(_ context.Context, predicateType string, verifiedA
 	// with more meaningful error message.
 	var payload []byte
 	switch predicateType {
-	case options.PredicateCustom:
+	case attestation.PredicateCustom:
 		payload, err = statement.MarshalJSON()
 		if err != nil {
 			return nil, statement.PredicateType, fmt.Errorf("generating CosignStatement: %w", err)
 		}
-	case options.PredicateLink:
+	case attestation.PredicateLink:
 		var linkStatement in_toto.LinkStatement
 		if err := json.Unmarshal(decodedPayload, &linkStatement); err != nil {
 			return nil, statement.PredicateType, fmt.Errorf("unmarshaling LinkStatement: %w", err)
@@ -119,7 +118,7 @@ func AttestationToPayloadJSON(_ context.Context, predicateType string, verifiedA
 		if err != nil {
 			return nil, statement.PredicateType, fmt.Errorf("marshaling LinkStatement: %w", err)
 		}
-	case options.PredicateSLSA:
+	case attestation.PredicateSLSA:
 		var slsaProvenanceStatement in_toto.ProvenanceStatementSLSA02
 		if err := json.Unmarshal(decodedPayload, &slsaProvenanceStatement); err != nil {
 			return nil, statement.PredicateType, fmt.Errorf("unmarshaling ProvenanceStatementSLSA02): %w", err)
@@ -128,7 +127,7 @@ func AttestationToPayloadJSON(_ context.Context, predicateType string, verifiedA
 		if err != nil {
 			return nil, statement.PredicateType, fmt.Errorf("marshaling ProvenanceStatementSLSA02: %w", err)
 		}
-	case options.PredicateSPDX, options.PredicateSPDXJSON:
+	case attestation.PredicateSPDX, attestation.PredicateSPDXJSON:
 		var spdxStatement in_toto.SPDXStatement
 		if err := json.Unmarshal(decodedPayload, &spdxStatement); err != nil {
 			return nil, statement.PredicateType, fmt.Errorf("unmarshaling SPDXStatement: %w", err)
@@ -137,7 +136,7 @@ func AttestationToPayloadJSON(_ context.Context, predicateType string, verifiedA
 		if err != nil {
 			return nil, statement.PredicateType, fmt.Errorf("marshaling SPDXStatement: %w", err)
 		}
-	case options.PredicateCycloneDX:
+	case attestation.PredicateCycloneDX:
 		var cyclonedxStatement in_toto.CycloneDXStatement
 		if err := json.Unmarshal(decodedPayload, &cyclonedxStatement); err != nil {
 			return nil, statement.PredicateType, fmt.Errorf("unmarshaling CycloneDXStatement: %w", err)
@@ -146,7 +145,7 @@ func AttestationToPayloadJSON(_ context.Context, predicateType string, verifiedA
 		if err != nil {
 			return nil, statement.PredicateType, fmt.Errorf("marshaling CycloneDXStatement: %w", err)
 		}
-	case options.PredicateVuln:
+	case attestation.PredicateVuln:
 		var vulnStatement attestation.CosignVulnStatement
 		if err := json.Unmarshal(decodedPayload, &vulnStatement); err != nil {
 			return nil, statement.PredicateType, fmt.Errorf("unmarshaling CosignVulnStatement: %w", err)
