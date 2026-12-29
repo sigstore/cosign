@@ -16,8 +16,12 @@
 package remote
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -837,5 +841,226 @@ func TestWriteSignedImageIndexImages_BundleUploadOrder(t *testing.T) {
 		if callOrder[i] != step {
 			t.Fatalf("call order = %v, want %v", callOrder, want)
 		}
+	}
+}
+
+func TestWriteSignedImageIndexImages_RefusesSymlinkedBlob(t *testing.T) {
+	origWriteLayer := remoteWriteLayer
+	origPut := remotePut
+	t.Cleanup(func() {
+		remoteWriteLayer = origWriteLayer
+		remotePut = origPut
+	})
+
+	// A file outside the layout that a symlinked blob points at.
+	secret := []byte("not part of the layout")
+	secretPath := filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(secretPath, secret, 0o600); err != nil {
+		t.Fatalf("WriteFile(secret) = %v", err)
+	}
+	layerDigest, _, err := v1.SHA256(bytes.NewReader(secret))
+	if err != nil {
+		t.Fatalf("v1.SHA256() = %v", err)
+	}
+
+	manifest := &v1.Manifest{
+		SchemaVersion: 2,
+		MediaType:     types.OCIManifestSchema1,
+		Config: v1.Descriptor{
+			MediaType: types.MediaType("application/vnd.oci.empty.v1+json"),
+			Digest:    v1.Hash{Algorithm: "sha256", Hex: "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"},
+			Size:      2,
+		},
+		Layers: []v1.Descriptor{{
+			MediaType: types.MediaType(bundle.BundleV03MediaType),
+			Digest:    layerDigest,
+			Size:      int64(len(secret)),
+		}},
+		Subject: &v1.Descriptor{Digest: v1.Hash{Algorithm: "sha256", Hex: "ef637aabc052029acfd192d8ed6674a5249a8783e551c08db71e321ca11b421d"}},
+		Annotations: map[string]string{
+			BundlePredicateType: "https://sigstore.dev/cosign/sign/v1",
+		},
+	}
+	manifestBytes, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatalf("json.Marshal() = %v", err)
+	}
+	manifestDigest, _, err := v1.SHA256(bytes.NewReader(manifestBytes))
+	if err != nil {
+		t.Fatalf("v1.SHA256() = %v", err)
+	}
+
+	dir := t.TempDir()
+	blobDir := filepath.Join(dir, "blobs", "sha256")
+	if err := os.MkdirAll(blobDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll() = %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(blobDir, manifestDigest.Hex), manifestBytes, 0o644); err != nil {
+		t.Fatalf("WriteFile(manifest) = %v", err)
+	}
+	if err := os.Symlink(secretPath, filepath.Join(blobDir, layerDigest.Hex)); err != nil {
+		t.Skipf("symlinks not supported here: %v", err)
+	}
+
+	var uploaded [][]byte
+	remoteWriteLayer = func(_ name.Repository, l v1.Layer, _ ...remote.Option) error {
+		rc, err := l.Uncompressed()
+		if err != nil {
+			return err
+		}
+		defer rc.Close()
+		b, err := io.ReadAll(rc)
+		if err != nil {
+			return err
+		}
+		uploaded = append(uploaded, b)
+		return nil
+	}
+	remotePut = func(_ name.Reference, _ remote.Taggable, _ ...remote.Option) error {
+		t.Error("manifest uploaded for a layout with a symlinked blob")
+		return nil
+	}
+
+	ref, err := name.NewDigest("gcr.io/test/image@sha256:ef637aabc052029acfd192d8ed6674a5249a8783e551c08db71e321ca11b421d")
+	if err != nil {
+		t.Fatalf("name.NewDigest() = %v", err)
+	}
+	err = WriteSignedImageIndexImages(ref, stubSignedImageIndex{}, dir)
+	if err == nil || !strings.Contains(err.Error(), "symlink") {
+		t.Fatalf("WriteSignedImageIndexImages() = %v, want symlink error", err)
+	}
+	for _, b := range uploaded {
+		if bytes.Equal(b, secret) {
+			t.Fatal("contents of the symlink target were uploaded")
+		}
+	}
+}
+
+func TestWriteSignedImageIndexImages_RefusesMismatchedBundleBlob(t *testing.T) {
+	origWriteLayer := remoteWriteLayer
+	origPut := remotePut
+	t.Cleanup(func() {
+		remoteWriteLayer = origWriteLayer
+		remotePut = origPut
+	})
+
+	// A regular file (for example a hardlink) whose content is not what its name says.
+	want := []byte(`{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json"}`)
+	layerDigest, _, err := v1.SHA256(bytes.NewReader(want))
+	if err != nil {
+		t.Fatalf("v1.SHA256() = %v", err)
+	}
+	manifest := &v1.Manifest{
+		SchemaVersion: 2,
+		MediaType:     types.OCIManifestSchema1,
+		Config: v1.Descriptor{
+			MediaType: types.MediaType("application/vnd.oci.empty.v1+json"),
+			Digest:    v1.Hash{Algorithm: "sha256", Hex: "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"},
+			Size:      2,
+		},
+		Layers: []v1.Descriptor{{
+			MediaType: types.MediaType(bundle.BundleV03MediaType),
+			Digest:    layerDigest,
+			Size:      int64(len(want)),
+		}},
+		Subject: &v1.Descriptor{Digest: v1.Hash{Algorithm: "sha256", Hex: "ef637aabc052029acfd192d8ed6674a5249a8783e551c08db71e321ca11b421d"}},
+		Annotations: map[string]string{
+			BundlePredicateType: "https://sigstore.dev/cosign/sign/v1",
+		},
+	}
+	manifestBytes, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatalf("json.Marshal() = %v", err)
+	}
+	manifestDigest, _, err := v1.SHA256(bytes.NewReader(manifestBytes))
+	if err != nil {
+		t.Fatalf("v1.SHA256() = %v", err)
+	}
+
+	dir := t.TempDir()
+	blobDir := filepath.Join(dir, "blobs", "sha256")
+	if err := os.MkdirAll(blobDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll() = %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(blobDir, manifestDigest.Hex), manifestBytes, 0o644); err != nil {
+		t.Fatalf("WriteFile(manifest) = %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(blobDir, layerDigest.Hex), []byte("not part of the layout"), 0o644); err != nil {
+		t.Fatalf("WriteFile(layer) = %v", err)
+	}
+
+	remoteWriteLayer = func(_ name.Repository, l v1.Layer, _ ...remote.Option) error {
+		rc, err := l.Uncompressed()
+		if err != nil {
+			return err
+		}
+		defer rc.Close()
+		b, err := io.ReadAll(rc)
+		if err != nil {
+			return err
+		}
+		if string(b) == "not part of the layout" {
+			t.Error("bundle layer uploaded although its content does not match its digest")
+		}
+		return nil
+	}
+	remotePut = func(_ name.Reference, _ remote.Taggable, _ ...remote.Option) error {
+		t.Error("manifest uploaded for a layout with a mismatched blob")
+		return nil
+	}
+
+	ref, err := name.NewDigest("gcr.io/test/image@sha256:ef637aabc052029acfd192d8ed6674a5249a8783e551c08db71e321ca11b421d")
+	if err != nil {
+		t.Fatalf("name.NewDigest() = %v", err)
+	}
+	err = WriteSignedImageIndexImages(ref, stubSignedImageIndex{}, dir)
+	if err == nil || !strings.Contains(err.Error(), "does not match its digest") {
+		t.Fatalf("WriteSignedImageIndexImages() = %v, want digest mismatch error", err)
+	}
+}
+
+func TestWriteSignedImageIndexImages_SkipsNonBlobEntries(t *testing.T) {
+	dir := t.TempDir()
+	blobDir := filepath.Join(dir, "blobs", "sha256")
+	if err := os.MkdirAll(filepath.Join(blobDir, strings.Repeat("a", 64)), 0o755); err != nil {
+		t.Fatalf("MkdirAll() = %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(blobDir, "not-a-digest"), []byte("{}"), 0o644); err != nil {
+		t.Fatalf("WriteFile() = %v", err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "missing"), filepath.Join(blobDir, strings.Repeat("b", 64))); err != nil {
+		t.Logf("symlinks not supported here: %v", err)
+	}
+
+	ref, err := name.NewDigest("gcr.io/test/image@sha256:ef637aabc052029acfd192d8ed6674a5249a8783e551c08db71e321ca11b421d")
+	if err != nil {
+		t.Fatalf("name.NewDigest() = %v", err)
+	}
+	if err := WriteSignedImageIndexImages(ref, stubSignedImageIndex{}, dir); err != nil {
+		t.Fatalf("WriteSignedImageIndexImages() = %v, want entries that are not blobs skipped", err)
+	}
+}
+
+func TestWriteSignedImageIndexImages_ReturnsBlobAccessError(t *testing.T) {
+	dir := t.TempDir()
+	blobDir := filepath.Join(dir, "blobs", "sha256")
+	if err := os.MkdirAll(blobDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll() = %v", err)
+	}
+	blob := filepath.Join(blobDir, strings.Repeat("a", 64))
+	if err := os.WriteFile(blob, []byte("{}"), 0o000); err != nil {
+		t.Fatalf("WriteFile() = %v", err)
+	}
+	if f, err := os.Open(blob); err == nil {
+		f.Close()
+		t.Skip("file permissions are not enforced here")
+	}
+
+	ref, err := name.NewDigest("gcr.io/test/image@sha256:ef637aabc052029acfd192d8ed6674a5249a8783e551c08db71e321ca11b421d")
+	if err != nil {
+		t.Fatalf("name.NewDigest() = %v", err)
+	}
+	if err := WriteSignedImageIndexImages(ref, stubSignedImageIndex{}, dir); !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("WriteSignedImageIndexImages() = %v, want permission error", err)
 	}
 }

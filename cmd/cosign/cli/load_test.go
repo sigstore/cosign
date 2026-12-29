@@ -18,6 +18,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -72,4 +74,24 @@ func TestLoadCmdAllowHTTPRegistry(t *testing.T) {
 			t.Error("LoadCmd without AllowHTTPRegistry unexpectedly succeeded against an HTTP-only registry")
 		}
 	})
+}
+
+func TestLoadCmdRefusesSymlinkedBlobDirs(t *testing.T) {
+	for _, dir := range []string{"blobs", filepath.Join("blobs", "sha256")} {
+		t.Run(dir, func(t *testing.T) {
+			layoutDir := t.TempDir()
+			// Stands in for another content-addressed store on the machine.
+			elsewhere := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(layoutDir, filepath.Dir(dir)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(elsewhere, filepath.Join(layoutDir, dir)); err != nil {
+				t.Skipf("symlinks not supported here: %v", err)
+			}
+			err := LoadCmd(context.Background(), options.LoadOptions{Directory: layoutDir}, "registry.invalid/test/image:latest")
+			if err == nil || !strings.Contains(err.Error(), "is not a directory") {
+				t.Fatalf("LoadCmd() = %v, want symlinked %s refused", err, dir)
+			}
+		})
+	}
 }

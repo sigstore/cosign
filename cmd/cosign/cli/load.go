@@ -17,7 +17,11 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/sigstore/cosign/v4/cmd/cosign/cli/options"
@@ -49,6 +53,21 @@ func LoadCmd(ctx context.Context, opts options.LoadOptions, imageRef string) err
 	ref, err := name.ParseReference(imageRef, opts.Registry.NameOptions()...)
 	if err != nil {
 		return fmt.Errorf("parsing image name %s: %w", imageRef, err)
+	}
+
+	// Layout reads only refuse a symlink as the last path element, so refuse
+	// symlinked blob directories here: they could point at another local store.
+	for _, dir := range []string{"blobs", filepath.Join("blobs", "sha256")} {
+		fi, err := os.Lstat(filepath.Join(opts.Directory, dir))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if !fi.IsDir() {
+			return fmt.Errorf("%s in %s is not a directory", dir, opts.Directory)
+		}
 	}
 
 	// get the signed image from disk
