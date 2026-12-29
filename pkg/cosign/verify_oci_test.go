@@ -15,22 +15,30 @@
 package cosign
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/registry"
+	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/empty"
 	"github.com/google/go-containerregistry/pkg/v1/random"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
+	"github.com/google/go-containerregistry/pkg/v1/static"
+	"github.com/google/go-containerregistry/pkg/v1/types"
 	"github.com/stretchr/testify/assert"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/sigstore/cosign/v4/internal/ui"
 	ociremote "github.com/sigstore/cosign/v4/pkg/oci/remote"
 	sgbundle "github.com/sigstore/sigstore-go/pkg/bundle"
 	"github.com/sigstore/sigstore-go/pkg/root"
@@ -226,6 +234,191 @@ type roundTripperFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripperFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 	return f(req)
+}
+
+func newReferrerTestRegistry(t *testing.T) (name.Reference, name.Digest) {
+	t.Helper()
+	r := registry.New(registry.WithReferrersSupport(true))
+	s := httptest.NewServer(r)
+	t.Cleanup(s.Close)
+
+	u, err := url.Parse(s.URL)
+	if err != nil {
+		t.Fatalf("parse registry url: %v", err)
+	}
+	ref, err := name.ParseReference(fmt.Sprintf("%s/repo:tag", u.Host))
+	if err != nil {
+		t.Fatalf("parse reference: %v", err)
+	}
+	if err := remote.Write(ref, empty.Image); err != nil {
+		t.Fatalf("write image: %v", err)
+	}
+	desc, err := remote.Head(ref)
+	if err != nil {
+		t.Fatalf("head image: %v", err)
+	}
+	return ref, ref.Context().Digest(desc.Digest.String())
+}
+
+func referrerLayerDigest(t *testing.T, digestRef name.Digest, predicateType string) (manifestDigest, layerDigest string) {
+	t.Helper()
+	index, err := ociremote.Referrers(digestRef, "")
+	if err != nil {
+		t.Fatalf("list referrers: %v", err)
+	}
+	for _, m := range index.Manifests {
+		if m.Annotations[ociremote.BundlePredicateType] != predicateType {
+			continue
+		}
+		img, err := remote.Image(digestRef.Context().Digest(m.Digest.String()))
+		if err != nil {
+			t.Fatalf("fetch referrer %s: %v", m.Digest, err)
+		}
+		manifest, err := img.Manifest()
+		if err != nil {
+			t.Fatalf("referrer manifest %s: %v", m.Digest, err)
+		}
+		if len(manifest.Layers) != 1 {
+			t.Fatalf("referrer %s has %d layers", m.Digest, len(manifest.Layers))
+		}
+		return m.Digest.String(), manifest.Layers[0].Digest.String()
+	}
+	t.Fatalf("no referrer with predicate %s (manifests: %+v)", predicateType, index.Manifests)
+	return "", ""
+}
+
+func roundTripFailingDigest(digest string) http.RoundTripper {
+	body := []byte(`{"errors":[{"code":"UNKNOWN","message":"transient registry failure"}]}`)
+	return roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		if requestHasDigest(req, digest) {
+			return &http.Response{
+				StatusCode:    http.StatusInternalServerError,
+				Status:        "500 Internal Server Error",
+				Proto:         "HTTP/1.1",
+				ProtoMajor:    1,
+				ProtoMinor:    1,
+				Header:        http.Header{"Content-Type": []string{"application/json"}},
+				Body:          io.NopCloser(bytes.NewReader(body)),
+				ContentLength: int64(len(body)),
+				Request:       req,
+			}, nil
+		}
+		return http.DefaultTransport.RoundTrip(req)
+	})
+}
+
+func requestHasDigest(req *http.Request, digest string) bool {
+	escaped := strings.ReplaceAll(digest, ":", "%3A")
+	escapedLower := strings.ReplaceAll(digest, ":", "%3a")
+	for _, candidate := range []string{req.URL.Path, req.URL.RawPath, req.URL.RequestURI(), req.URL.EscapedPath()} {
+		if strings.Contains(candidate, digest) || strings.Contains(candidate, escaped) || strings.Contains(candidate, escapedLower) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestGetBundles_BundleBlobFetchError(t *testing.T) {
+	ref, digestRef := newReferrerTestRegistry(t)
+
+	layer := static.NewLayer([]byte("not-a-sigstore-bundle"), types.MediaType("application/vnd.example.sbom+json"))
+	err := ociremote.WriteReferrer(digestRef, "application/vnd.example.sbom+json", []v1.Layer{layer}, map[string]string{
+		"org.opencontainers.image.title": "sbom",
+	})
+	assert.NoError(t, err)
+
+	err = ociremote.WriteAttestationNewBundleFormat(digestRef, testAttestation, "https://slsa.dev/provenance/v1")
+	assert.NoError(t, err)
+
+	const failedPredicate = "https://example.com/sbom/v1"
+	badBundle := []byte(`{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json","unfetched":true}`)
+	err = ociremote.WriteAttestationNewBundleFormat(digestRef, badBundle, failedPredicate)
+	assert.NoError(t, err)
+
+	manifestDigest, layerDigest := referrerLayerDigest(t, digestRef, failedPredicate)
+	opts := []ociremote.Option{
+		ociremote.WithRemoteOptions(remote.WithTransport(roundTripFailingDigest(layerDigest))),
+	}
+
+	var bundles []*sgbundle.Bundle
+	var hash *v1.Hash
+	stderr := ui.RunWithTestCtx(func(ctx context.Context, _ ui.WriteFunc) {
+		bundles, hash, err = GetBundles(ctx, ref, opts)
+	})
+
+	assert.Error(t, err)
+	var noMatch *ErrNoMatchingAttestations
+	assert.NotErrorAs(t, err, &noMatch)
+	var terr *transport.Error
+	assert.ErrorAs(t, err, &terr)
+	if terr != nil {
+		assert.Equal(t, http.StatusInternalServerError, terr.StatusCode)
+	}
+	assert.ErrorContains(t, err, manifestDigest)
+	assert.Contains(t, stderr, manifestDigest)
+	assert.Len(t, bundles, 1)
+	assert.NotNil(t, hash)
+
+	expected := sgbundle.Bundle{}
+	assert.NoError(t, expected.UnmarshalJSON(testAttestation))
+	if len(bundles) == 1 && !proto.Equal(bundles[0].Bundle, &expected) {
+		t.Errorf("got %v, want %v", bundles[0].Bundle, &expected)
+	}
+}
+
+func TestGetBundles_NonBundleFetchErrorIgnored(t *testing.T) {
+	ref, digestRef := newReferrerTestRegistry(t)
+
+	layer := static.NewLayer([]byte("not-a-sigstore-bundle"), types.MediaType("application/vnd.example.sbom+json"))
+	err := ociremote.WriteReferrer(digestRef, "application/vnd.example.sbom+json", []v1.Layer{layer}, nil)
+	assert.NoError(t, err)
+	err = ociremote.WriteAttestationNewBundleFormat(digestRef, testAttestation, "https://slsa.dev/provenance/v1")
+	assert.NoError(t, err)
+
+	index, err := ociremote.Referrers(digestRef, "")
+	assert.NoError(t, err)
+	var nonBundle string
+	bundlesFound := 0
+	for _, m := range index.Manifests {
+		if m.Annotations[sigstoreBundleContentAnnotation] != "" ||
+			m.Annotations[ociremote.BundlePredicateType] != "" ||
+			strings.HasPrefix(m.ArtifactType, sigstoreBundleMediaTypePrefix) {
+			bundlesFound++
+			continue
+		}
+		nonBundle = m.Digest.String()
+	}
+	assert.Equal(t, 1, bundlesFound)
+	assert.NotEmpty(t, nonBundle)
+
+	opts := []ociremote.Option{
+		ociremote.WithRemoteOptions(remote.WithTransport(roundTripFailingDigest(nonBundle))),
+	}
+	bundles, hash, err := GetBundles(context.Background(), ref, opts)
+	assert.NoError(t, err)
+	assert.Len(t, bundles, 1)
+	assert.NotNil(t, hash)
+}
+
+func TestGetBundles_OnlyBundleFetchError(t *testing.T) {
+	ref, digestRef := newReferrerTestRegistry(t)
+
+	const failedPredicate = "https://slsa.dev/provenance/v1"
+	badBundle := []byte(`{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json","unfetched":true}`)
+	err := ociremote.WriteAttestationNewBundleFormat(digestRef, badBundle, failedPredicate)
+	assert.NoError(t, err)
+
+	manifestDigest, layerDigest := referrerLayerDigest(t, digestRef, failedPredicate)
+	opts := []ociremote.Option{
+		ociremote.WithRemoteOptions(remote.WithTransport(roundTripFailingDigest(layerDigest))),
+	}
+	bundles, hash, err := GetBundles(context.Background(), ref, opts)
+	assert.Error(t, err)
+	var noMatch *ErrNoMatchingAttestations
+	assert.NotErrorAs(t, err, &noMatch)
+	assert.ErrorContains(t, err, manifestDigest)
+	assert.Empty(t, bundles)
+	assert.Nil(t, hash)
 }
 
 // TODO: This test is getting long and maybe should be refactored into a
