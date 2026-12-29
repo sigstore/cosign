@@ -17,6 +17,4 @@ package types //nolint:revive
 
 const (
 	SimpleSigningMediaType = "application/vnd.dev.cosign.simplesigning.v1+json"
-	WasmLayerMediaType     = "application/vnd.wasm.content.layer.v1+wasm"
-	WasmConfigMediaType    = "application/vnd.wasm.config.v1+json"
 )
