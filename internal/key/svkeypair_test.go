@@ -24,6 +24,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/sha512"
 	"crypto/x509"
 	"encoding/base64"
 	"errors"
@@ -32,6 +33,7 @@ import (
 	"testing"
 
 	protocommon "github.com/sigstore/protobuf-specs/gen/pb-go/common/v1"
+	"github.com/sigstore/sigstore-go/pkg/sign"
 	"github.com/sigstore/sigstore/pkg/cryptoutils"
 	"github.com/sigstore/sigstore/pkg/signature"
 )
@@ -42,6 +44,8 @@ type mockSignerVerifier struct {
 	pubKeyErr  error
 	signErr    error
 	signerOpts crypto.SignerOpts
+	digest     []byte
+	msg        io.Reader
 }
 
 func (m *mockSignerVerifier) PublicKey(_ ...signature.PublicKeyOption) (crypto.PublicKey, error) {
@@ -51,15 +55,19 @@ func (m *mockSignerVerifier) PublicKey(_ ...signature.PublicKeyOption) (crypto.P
 	return m.pubKey, nil
 }
 
-func (m *mockSignerVerifier) SignMessage(_ io.Reader, opts ...signature.SignOption) ([]byte, error) {
+func (m *mockSignerVerifier) SignMessage(msg io.Reader, opts ...signature.SignOption) ([]byte, error) {
 	if m.signErr != nil {
 		return nil, m.signErr
 	}
 	var signerOpts crypto.SignerOpts
+	var digest []byte
 	for _, opt := range opts {
 		opt.ApplyCryptoSignerOpts(&signerOpts)
+		opt.ApplyDigest(&digest)
 	}
 	m.signerOpts = signerOpts
+	m.digest = digest
+	m.msg = msg
 	return []byte("mock-signature"), nil
 }
 
@@ -248,6 +256,51 @@ func TestKMSKeypair_ECDSA_Methods(t *testing.T) {
 			t.Errorf("expected error 'signing failed', got '%s'", err.Error())
 		}
 	})
+
+	t.Run("SignDigest", func(t *testing.T) {
+		digest := sha256.Sum256([]byte("some data to sign"))
+		sig, err := kp.SignDigest(context.Background(), digest[:])
+		if err != nil {
+			t.Fatalf("SignDigest returned an error: %v", err)
+		}
+		if string(sig) != "mock-signature" {
+			t.Errorf("expected signature 'mock-signature', got '%s'", string(sig))
+		}
+		if sv.msg != nil {
+			t.Errorf("expected nil message reader, got %v", sv.msg)
+		}
+		if !bytes.Equal(sv.digest, digest[:]) {
+			t.Errorf("expected digest %x, got %x", digest[:], sv.digest)
+		}
+		if sv.signerOpts == nil || sv.signerOpts.HashFunc() != crypto.SHA256 {
+			t.Errorf("expected underlying signer to be given crypto.SHA256 opts, got %v", sv.signerOpts)
+		}
+	})
+
+	t.Run("SignDigest wrong length", func(t *testing.T) {
+		if _, err := kp.SignDigest(context.Background(), []byte("short")); err == nil {
+			t.Error("expected an error for wrong digest length, got nil")
+		}
+	})
+
+	t.Run("SignDigest with error", func(t *testing.T) {
+		errSV := &mockSignerVerifier{
+			pubKey:  &ecdsaPriv.PublicKey,
+			signErr: errors.New("signing failed"),
+		}
+		errKP, err := NewSignerVerifierKeypair(errSV, nil)
+		if err != nil {
+			t.Fatalf("failed to create KMSKeypair: %v", err)
+		}
+
+		digest := sha256.Sum256([]byte("data"))
+		_, err = errKP.SignDigest(context.Background(), digest[:])
+		if err == nil {
+			t.Error("expected an error, but got none")
+		} else if err.Error() != "signing failed" {
+			t.Errorf("expected error 'signing failed', got '%s'", err.Error())
+		}
+	})
 }
 
 // TestKMSKeypair_ECDSA_P521_SignData exercises the P-521 case reported in
@@ -273,6 +326,20 @@ func TestKMSKeypair_ECDSA_P521_SignData(t *testing.T) {
 	}
 	if len(digest) != crypto.SHA512.Size() {
 		t.Errorf("expected a SHA-512 digest of length %d, got %d", crypto.SHA512.Size(), len(digest))
+	}
+	if sv.signerOpts == nil || sv.signerOpts.HashFunc() != crypto.SHA512 {
+		t.Errorf("expected underlying signer to be given crypto.SHA512 opts matching the digest, got %v", sv.signerOpts)
+	}
+
+	digest512 := sha512.Sum512(data)
+	if _, err := kp.SignDigest(context.Background(), digest512[:]); err != nil {
+		t.Fatalf("SignDigest returned an error: %v", err)
+	}
+	if sv.msg != nil {
+		t.Errorf("expected nil message reader, got %v", sv.msg)
+	}
+	if !bytes.Equal(sv.digest, digest512[:]) {
+		t.Errorf("expected digest %x, got %x", digest512[:], sv.digest)
 	}
 	if sv.signerOpts == nil || sv.signerOpts.HashFunc() != crypto.SHA512 {
 		t.Errorf("expected underlying signer to be given crypto.SHA512 opts matching the digest, got %v", sv.signerOpts)
@@ -355,4 +422,73 @@ func TestKMSKeypair_ED25519_Methods(t *testing.T) {
 			t.Errorf("expected empty digest, got %x", digest)
 		}
 	})
+
+	t.Run("SignDigest unsupported", func(t *testing.T) {
+		digest := sha256.Sum256([]byte("some data to sign"))
+		if _, err := kp.SignDigest(context.Background(), digest[:]); err == nil {
+			t.Error("expected error for pure Ed25519 SignDigest, got nil")
+		}
+	})
+}
+
+func TestSignerVerifierKeypair_SignDigest_RealSigner(t *testing.T) {
+	ecdsaPriv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("failed to generate ecdsa key: %v", err)
+	}
+	sv, err := signature.LoadDefaultSignerVerifier(ecdsaPriv)
+	if err != nil {
+		t.Fatalf("failed to load signer verifier: %v", err)
+	}
+	kp, err := NewSignerVerifierKeypair(sv, nil)
+	if err != nil {
+		t.Fatalf("failed to create keypair: %v", err)
+	}
+
+	data := []byte("real signer digest payload")
+	digest := sha256.Sum256(data)
+	sig, err := kp.SignDigest(context.Background(), digest[:])
+	if err != nil {
+		t.Fatalf("SignDigest returned an error: %v", err)
+	}
+	if err := sv.VerifySignature(bytes.NewReader(sig), bytes.NewReader(data)); err != nil {
+		t.Fatalf("VerifySignature failed: %v", err)
+	}
+}
+
+func TestSignerVerifierKeypair_BundleUsesSignDigest(t *testing.T) {
+	ecdsaPriv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("failed to generate ecdsa key: %v", err)
+	}
+	sv := &mockSignerVerifier{pubKey: &ecdsaPriv.PublicKey}
+	kp, err := NewSignerVerifierKeypair(sv, nil)
+	if err != nil {
+		t.Fatalf("failed to create keypair: %v", err)
+	}
+
+	data := []byte("streamed bundle payload")
+	bundle, err := sign.Bundle(&sign.PlainData{DataReader: bytes.NewReader(data)}, kp, sign.BundleOptions{})
+	if err != nil {
+		t.Fatalf("sign.Bundle returned an error: %v", err)
+	}
+
+	// SignDigest passes a nil message reader to the underlying SignerVerifier,
+	// whereas the SignData fallback passes bytes.NewReader(data).
+	if sv.msg != nil {
+		t.Errorf("expected sign.Bundle to call SignDigest (nil message reader), got %T", sv.msg)
+	}
+	wantDigest := sha256.Sum256(data)
+	if !bytes.Equal(sv.digest, wantDigest[:]) {
+		t.Errorf("expected digest %x, got %x", wantDigest[:], sv.digest)
+	}
+	if sv.signerOpts == nil || sv.signerOpts.HashFunc() != crypto.SHA256 {
+		t.Errorf("expected crypto.SHA256 signer opts, got %v", sv.signerOpts)
+	}
+	if got := bundle.GetMessageSignature().GetMessageDigest().GetDigest(); !bytes.Equal(got, wantDigest[:]) {
+		t.Errorf("expected bundle digest %x, got %x", wantDigest[:], got)
+	}
+	if got := bundle.GetMessageSignature().GetSignature(); string(got) != "mock-signature" {
+		t.Errorf("expected bundle signature 'mock-signature', got %q", got)
+	}
 }

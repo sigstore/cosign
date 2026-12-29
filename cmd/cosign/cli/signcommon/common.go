@@ -17,7 +17,6 @@ package signcommon
 import (
 	"bytes"
 	"context"
-	"crypto"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
@@ -552,18 +551,4 @@ func NewEmptySigningConfig() *root.SigningConfig {
 		root.ServiceConfiguration{Selector: prototrustroot.ServiceSelector_ANY},
 	)
 	return sc
-}
-
-// ProtoHashAlgoToHash converts a protobuf HashAlgorithm to a crypto.Hash.
-func ProtoHashAlgoToHash(ha pb_go_v1.HashAlgorithm) crypto.Hash {
-	switch ha {
-	case pb_go_v1.HashAlgorithm_SHA2_256:
-		return crypto.SHA256
-	case pb_go_v1.HashAlgorithm_SHA2_384:
-		return crypto.SHA384
-	case pb_go_v1.HashAlgorithm_SHA2_512:
-		return crypto.SHA512
-	default:
-		return crypto.Hash(0)
-	}
 }
