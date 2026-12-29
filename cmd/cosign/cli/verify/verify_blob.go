@@ -52,8 +52,11 @@ type VerifyBlobCmd struct {
 
 // nolint
 func (c *VerifyBlobCmd) Exec(ctx context.Context, blobRef string) error {
-	// key and cert identity are mutually exclusive
-	if options.NOf(c.KeyRef, c.CertIdentity, c.CertIdentityRegexp) > 1 {
+	// key and certificate constraint flags are mutually exclusive
+	if options.NOf(c.KeyRef, c.CertIdentity, c.CertIdentityRegexp) > 1 ||
+		(c.KeyRef != "" && hasCertConstraintFlags(c.CertVerifyOptions,
+			c.CertGithubWorkflowTrigger, c.CertGithubWorkflowSHA, c.CertGithubWorkflowName,
+			c.CertGithubWorkflowRepository, c.CertGithubWorkflowRef)) {
 		return &options.KeyAndIdentityParseError{}
 	}
 
