@@ -98,7 +98,6 @@ func New() *cobra.Command {
 	cmd.AddCommand(Debug())
 	cmd.AddCommand(Tree())
 	cmd.AddCommand(Completion())
-	cmd.AddCommand(Copy())
 	cmd.AddCommand(Download())
 	cmd.AddCommand(GenerateKeyPair())
 	cmd.AddCommand(ImportKeyPair())
