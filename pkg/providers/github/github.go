@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -62,9 +63,15 @@ func (ga *githubActions) Enabled(_ context.Context) bool {
 
 // Provide implements providers.Interface
 func (ga *githubActions) Provide(ctx context.Context, audience string) (string, error) {
-	url := env.Getenv(env.VariableGitHubRequestURL) + "&audience=" + audience
+	reqURL, err := url.Parse(env.Getenv(env.VariableGitHubRequestURL))
+	if err != nil {
+		return "", err
+	}
+	q := reqURL.Query()
+	q.Set("audience", audience)
+	reqURL.RawQuery = q.Encode()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL.String(), nil)
 	if err != nil {
 		return "", err
 	}
