@@ -22,6 +22,7 @@ import (
 	"fmt"
 
 	"github.com/google/go-containerregistry/pkg/name"
+	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/in-toto/in-toto-golang/in_toto"
 	"github.com/sigstore/cosign/v4/cmd/cosign/cli/options"
 	"github.com/sigstore/cosign/v4/pkg/cosign"
@@ -141,9 +142,11 @@ func (c *VerifyCommand) Exec(ctx context.Context, images []string) (err error) {
 		var verified []oci.Signature
 		var bundleVerified bool
 		var displayName string
+		var bundles []*sgbundle.Bundle
+		var hash *v1.Hash
 
 		if c.LocalImage {
-			verified, bundleVerified, err = cosign.VerifyLocalImageAttestations(ctx, img, co)
+			bundles, hash, err = cosign.GetLocalBundles(img, co.BundleOptions()...)
 			if err != nil {
 				return err
 			}
@@ -155,14 +158,19 @@ func (c *VerifyCommand) Exec(ctx context.Context, images []string) (err error) {
 			}
 
 			// OCI bundle always contains attestation
-			verified, bundleVerified, err = cosign.VerifyImageAttestations(ctx, ref, co, c.NameOptions...)
+			bundles, hash, err = cosign.GetBundles(ctx, ref, co.RegistryClientOpts, c.NameOptions...)
 			if err != nil {
 				return err
 			}
 			displayName = ref.Name()
 		}
 
-		verifiedOutput, err := transformOutput(verified, displayName)
+		verified, bundleVerified, err = cosign.VerifyImageAttestationBundles(ctx, bundles, hash, co)
+		if err != nil {
+			return err
+		}
+
+		verifiedOutput, err := transformOutput(verified, displayName, *hash)
 		if err != nil {
 			return err
 		}
@@ -177,7 +185,7 @@ func (c *VerifyCommand) Exec(ctx context.Context, images []string) (err error) {
 	return nil
 }
 
-func transformOutput(verified []oci.Signature, name string) (verifiedOutput []oci.Signature, err error) {
+func transformOutput(verified []oci.Signature, name string, imageDigest v1.Hash) (verifiedOutput []oci.Signature, err error) {
 	// We might not understand bundles not produced by Cosign, so skip them
 	for _, v := range verified {
 		dssePayload, err := v.Payload()
@@ -197,18 +205,23 @@ func transformOutput(verified []oci.Signature, name string) (verifiedOutput []oc
 		if err != nil {
 			continue
 		}
-		if len(intotoStatement.Subject) < 1 || len(intotoStatement.Subject[0].Digest) < 1 {
-			continue
-		}
 		if intotoStatement.PredicateType != types.CosignSignPredicateType {
 			continue
 		}
 
-		var digest string
-		for k, v := range intotoStatement.Subject[0].Digest {
-			digest = k + ":" + v
+		// Report the subject that verification matched, not just the first one.
+		var annotations map[string]any
+		matched := false
+		for _, subj := range intotoStatement.Subject {
+			if subj != nil && subj.Digest[imageDigest.Algorithm] == imageDigest.Hex {
+				annotations = subj.Annotations.AsMap()
+				matched = true
+				break
+			}
 		}
-		annotations := intotoStatement.Subject[0].Annotations.AsMap()
+		if !matched {
+			continue
+		}
 
 		sci := payload.SimpleContainerImage{
 			Critical: payload.Critical{
@@ -216,7 +229,7 @@ func transformOutput(verified []oci.Signature, name string) (verifiedOutput []oc
 					DockerReference: name,
 				},
 				Image: payload.Image{
-					DockerManifestDigest: digest,
+					DockerManifestDigest: imageDigest.String(),
 				},
 				Type: intotoStatement.PredicateType,
 			},
