@@ -16,10 +16,13 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"slices"
 
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
@@ -184,7 +187,8 @@ func TreeCmd(ctx context.Context, regOpts options.RegistryOptions, regExpOpts op
 		return nil
 	}
 
-	for t, k := range scsaMap {
+	for _, t := range sortedTags(scsaMap) {
+		k := scsaMap[t]
 		switch t {
 		case sigRef:
 			fmt.Fprintf(out, "└── 🔐 Signatures for an image tag: %s\n", t.String())
@@ -199,7 +203,8 @@ func TreeCmd(ctx context.Context, regOpts options.RegistryOptions, regExpOpts op
 		}
 	}
 
-	for key, layers := range ociRelationsMap {
+	for _, key := range sortedOCIRelationsKeys(ociRelationsMap) {
+		layers := ociRelationsMap[key]
 		emoji := "🔗"
 
 		// TODO - We could apply different emojis here for different values of key.artifactType
@@ -229,4 +234,28 @@ func printLayers(layers []v1.Layer, out io.Writer) error {
 		fmt.Fprintf(out, "%s 🍒 %s\n", sym, digest)
 	}
 	return nil
+}
+
+// sortedTags returns the tags in m in a deterministic (lexicographic) order.
+// Ranging over a map directly would print the tree sections in a different
+// order on every run, since Go randomizes map iteration order.
+func sortedTags(m map[name.Tag][]v1.Layer) []name.Tag {
+	tags := slices.Collect(maps.Keys(m))
+	slices.SortFunc(tags, func(a, b name.Tag) int {
+		return cmp.Compare(a.String(), b.String())
+	})
+	return tags
+}
+
+// sortedOCIRelationsKeys returns the keys in m ordered by artifact type and
+// then by digest, so OCI referrer sections print deterministically.
+func sortedOCIRelationsKeys(m map[OCIRelationsKey][]v1.Layer) []OCIRelationsKey {
+	keys := slices.Collect(maps.Keys(m))
+	slices.SortFunc(keys, func(a, b OCIRelationsKey) int {
+		if c := cmp.Compare(a.artifactType, b.artifactType); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.artifactDigest.String(), b.artifactDigest.String())
+	})
+	return keys
 }
