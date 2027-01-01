@@ -162,8 +162,9 @@ func signDigestBundle(ctx context.Context, digest name.Digest, ko options.KeyOpt
 		return err
 	}
 	if !signcommon.ShouldUploadToTlog(ctx, ko, digest, len(ko.SigningConfig.RekorLogURLs()) > 0) {
-		if ko.ExperimentalPQC {
-			return fmt.Errorf("--experimental-pqc requires uploading to a Rekor v3 transparency log")
+		// Declining the upload doesn't turn a logged signature into an unlogged one
+		if ko.ExperimentalPQC && len(ko.SigningConfig.RekorLogURLs()) > 0 {
+			return fmt.Errorf("the signing config for --experimental-pqc requires uploading to a transparency log")
 		}
 		ko.SigningConfig = ko.SigningConfig.WithRekorLogURLs()
 	}

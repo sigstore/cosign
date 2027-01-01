@@ -34,7 +34,6 @@ import (
 	"github.com/sigstore/cosign/v4/internal/ui"
 	"github.com/sigstore/cosign/v4/pkg/cosign"
 	"github.com/sigstore/cosign/v4/pkg/cosign/kubernetes"
-	v1 "github.com/sigstore/protobuf-specs/gen/pb-go/common/v1"
 	"github.com/sigstore/sigstore/pkg/cryptoutils"
 	"github.com/sigstore/sigstore/pkg/signature"
 	"github.com/sigstore/sigstore/pkg/signature/kms"
@@ -104,7 +103,7 @@ func KeyPairWithAlgorithmCmd(ctx context.Context, kmsVal string, outputKeyPrefix
 		return err
 	}
 	if algo != nil && algo.GetKeyType() == signature.MLDSA {
-		ui.Warnf(ctx, "Generating an EXPERIMENTAL ML-DSA-44 key pair. PQC support in Cosign is experimental and subject to breaking changes.")
+		ui.Warnf(ctx, "Generating an EXPERIMENTAL ML-DSA key pair. PQC support in Cosign is experimental and subject to breaking changes.")
 	}
 
 	keys, err := cosign.GenerateKeyPairWithAlgorithm(algo, GetPass)
@@ -136,9 +135,6 @@ func parseKeyPairAlgorithm(algorithm string) (*signature.AlgorithmDetails, error
 	if err != nil {
 		return nil, fmt.Errorf("invalid algorithm %q; supported algorithms are: %s",
 			algorithm, strings.Join(cosign.GetSupportedKeyPairAlgorithms(), ", "))
-	}
-	if parsed == v1.PublicKeyDetails_ML_DSA_65 || parsed == v1.PublicKeyDetails_ML_DSA_87 {
-		return nil, fmt.Errorf("algorithm %q is not currently supported: %w", algorithm, cosign.ErrUnsupportedMLDSAParameters)
 	}
 	if !slices.Contains(cosign.SupportedKeyPairAlgorithms, parsed) {
 		return nil, fmt.Errorf("invalid algorithm %q; supported algorithms are: %s",

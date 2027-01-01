@@ -49,6 +49,7 @@ import (
 	"github.com/sigstore/sigstore-go/pkg/sign"
 	"github.com/sigstore/sigstore/pkg/cryptoutils"
 	"github.com/sigstore/sigstore/pkg/signature"
+	"github.com/stretchr/testify/require"
 	formatsLog "github.com/transparency-dev/formats/log"
 	"github.com/transparency-dev/formats/proof"
 	"github.com/transparency-dev/merkle/rfc6962"
@@ -663,8 +664,8 @@ func TestSignIdentityData_ValidationErrors(t *testing.T) {
 		{"Rekor v2 only signing config fails closed", newPlain(), oidcCred, v2OnlySC, nil, "selecting Rekor v3 transparency log"},
 		{"expired Rekor v3 signing config fails closed", newPlain(), oidcCred, expiredV3SC, nil, "selecting Rekor v3 transparency log"},
 		{"ECDSA key rejected for PQC transparent signing", newPlain(), &sign.PublicKeyCredential{Keypair: &staticKeypair{pubKey: &ecdsaPriv.PublicKey}}, validSC, nil, "requires an ML-DSA-44 key"},
-		{"ML-DSA-65 key rejected with future-support message", newPlain(), &sign.PublicKeyCredential{Keypair: &staticKeypair{pubKey: mldsa65Priv.Public()}}, validSC, nil, "mldsa-65 and mldsa-87 will be supported in the future"},
-		{"ML-DSA-87 key rejected with future-support message", newPlain(), &sign.PublicKeyCredential{Keypair: &staticKeypair{pubKey: mldsa87Priv.Public()}}, validSC, nil, "mldsa-65 and mldsa-87 will be supported in the future"},
+		{"ML-DSA-65 key rejected", newPlain(), &sign.PublicKeyCredential{Keypair: &staticKeypair{pubKey: mldsa65Priv.Public()}}, validSC, nil, "only mldsa-44 is supported with a transparency log"},
+		{"ML-DSA-87 key rejected", newPlain(), &sign.PublicKeyCredential{Keypair: &staticKeypair{pubKey: mldsa87Priv.Public()}}, validSC, nil, "only mldsa-44 is supported with a transparency log"},
 		{"typed nil ML-DSA public key rejected without panic", newPlain(), &sign.PublicKeyCredential{Keypair: &staticKeypair{pubKey: (*mldsa.PublicKey)(nil)}}, validSC, nil, "invalid ML-DSA public key"},
 		{"uninitialized ML-DSA public key rejected without panic", newPlain(), &sign.PublicKeyCredential{Keypair: &staticKeypair{pubKey: &mldsa.PublicKey{}}}, validSC, nil, "invalid ML-DSA public key"},
 		{"mismatched TrustedMaterial fails self-verification for OIDC", newPlain(), oidcCred, validSC, wrongTM, "error signing identity bundle"},
@@ -680,6 +681,91 @@ func TestSignIdentityData_ValidationErrors(t *testing.T) {
 			if !strings.Contains(err.Error(), tc.wantErrText) {
 				t.Fatalf("expected error containing %q, got: %v", tc.wantErrText, err)
 			}
+		})
+	}
+}
+
+func newUnloggedTrustedRoot(t *testing.T, tsas ...root.TimestampingAuthority) *root.TrustedRoot {
+	t.Helper()
+	tr, err := root.NewTrustedRoot(root.TrustedRootMediaType01, nil, nil, tsas, nil)
+	require.NoError(t, err)
+	return tr
+}
+
+func TestSignKeyData(t *testing.T) {
+	tsa1, tsa2 := test.StartMLDSATimestampAuthority(t), test.StartMLDSATimestampAuthority(t)
+	payload := []byte("payload")
+	statement := []byte(`{"_type":"https://in-toto.io/Statement/v1","subject":[{"name":"a","digest":{"sha256":"aa"}}],"predicateType":"https://example.com/p","predicate":{}}`)
+
+	for _, tc := range []struct {
+		name           string
+		params         mldsa.Parameters
+		sc             *root.SigningConfig
+		tm             root.TrustedMaterial
+		wantTimestamps int
+	}{
+		{"ML-DSA-44 without services", mldsa.MLDSA44(), test.NewUnloggedSigningConfig(t), nil, 0},
+		{"ML-DSA-65 with a timestamp", mldsa.MLDSA65(), test.NewUnloggedSigningConfig(t, tsa1.URI), newUnloggedTrustedRoot(t, tsa1), 1},
+		{"ML-DSA-87 with two timestamps", mldsa.MLDSA87(), test.NewUnloggedSigningConfig(t, tsa1.URI, tsa2.URI), newUnloggedTrustedRoot(t, tsa1, tsa2), 2},
+		{"trusted root without timestamp authorities", mldsa.MLDSA44(), test.NewUnloggedSigningConfig(t), newUnloggedTrustedRoot(t), 0},
+	} {
+		for contentType, content := range map[string]sign.Content{
+			"blob": &sign.PlainData{DataReader: bytes.NewReader(payload)},
+			"DSSE": &sign.DSSEData{Data: statement, PayloadType: "application/vnd.in-toto+json"},
+		} {
+			t.Run(tc.name+" "+contentType, func(t *testing.T) {
+				keypair, err := sign.NewMLDSAKeypair(sign.WithMLDSAParameters(tc.params))
+				require.NoError(t, err)
+				bundleBytes, err := SignKeyData(t.Context(), content, keypair, tc.sc, tc.tm, SignOptions{})
+				require.NoError(t, err)
+
+				var b bundleV2.Bundle
+				require.NoError(t, protojson.Unmarshal(bundleBytes, &b))
+				require.Equal(t, BundleV20MediaType, b.GetMediaType())
+				publicKey := b.GetVerificationMaterial().GetPublicKey()
+				require.NotEmpty(t, publicKey.GetSignature().GetSignature())
+				require.Len(t, publicKey.GetTimestamps().GetRfc3161Timestamps(), tc.wantTimestamps)
+				require.Equal(t, contentType == "DSSE", b.GetPayload() != nil)
+			})
+		}
+	}
+}
+
+func TestSignKeyData_Errors(t *testing.T) {
+	tsa, untrustedTSA := test.StartMLDSATimestampAuthority(t), test.StartMLDSATimestampAuthority(t)
+	trustedRoot := newUnloggedTrustedRoot(t, tsa)
+	unlogged := test.NewUnloggedSigningConfig(t, tsa.URI)
+	expiredTSA, err := root.NewSigningConfig(root.SigningConfigMediaType02, nil, nil, nil, root.ServiceConfiguration{}, []root.Service{{
+		URL:                 tsa.URI,
+		MajorAPIVersion:     1,
+		ValidityPeriodStart: time.Now().Add(-2 * time.Hour),
+		ValidityPeriodEnd:   time.Now().Add(-time.Hour),
+	}}, root.ServiceConfiguration{})
+	require.NoError(t, err)
+	mldsaKeypair, err := sign.NewMLDSAKeypair()
+	require.NoError(t, err)
+	ecdsaKeypair, err := sign.NewEphemeralKeypair(nil)
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name    string
+		keypair sign.Keypair
+		sc      *root.SigningConfig
+		tm      root.TrustedMaterial
+		wantErr string
+	}{
+		{"nil keypair", (*sign.MLDSAKeypair)(nil), unlogged, nil, "keypair must not be nil"},
+		{"nil signing config", mldsaKeypair, nil, nil, "signing config is required"},
+		{"nil trusted material", mldsaKeypair, unlogged, (*root.TrustedRoot)(nil), "trusted material must not be nil"},
+		{"signing config with a log", mldsaKeypair, makeTestSigningConfig(t, root.Service{URL: "http://127.0.0.1:1", MajorAPIVersion: 3}), nil, "must be logged"},
+		{"ECDSA key", ecdsaKeypair, unlogged, trustedRoot, "must be an ML-DSA public key"},
+		{"keypair that doesn't sign", &staticKeypair{pubKey: mldsaKeypair.GetPublicKey()}, unlogged, nil, "does not verify"},
+		{"expired timestamp authority", mldsaKeypair, expiredTSA, nil, "selecting timestamp authority"},
+		{"untrusted timestamp authority", mldsaKeypair, test.NewUnloggedSigningConfig(t, untrustedTSA.URI), trustedRoot, "failed to verify signed timestamps"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := SignKeyData(t.Context(), &sign.PlainData{DataReader: strings.NewReader("payload")}, tc.keypair, tc.sc, tc.tm, SignOptions{})
+			require.ErrorContains(t, err, tc.wantErr)
 		})
 	}
 }

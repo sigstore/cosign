@@ -131,8 +131,9 @@ func (c *AttestCommand) Exec(ctx context.Context, imageRef string) error {
 		return err
 	}
 	if !signcommon.ShouldUploadToTlog(ctx, c.KeyOpts, digest, len(c.SigningConfig.RekorLogURLs()) > 0) {
-		if c.ExperimentalPQC {
-			return fmt.Errorf("--experimental-pqc requires uploading to a Rekor v3 transparency log")
+		// Declining the upload doesn't turn a logged signature into an unlogged one
+		if c.ExperimentalPQC && len(c.SigningConfig.RekorLogURLs()) > 0 {
+			return fmt.Errorf("the signing config for --experimental-pqc requires uploading to a transparency log")
 		}
 		c.SigningConfig = c.SigningConfig.WithRekorLogURLs()
 	}

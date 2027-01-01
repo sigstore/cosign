@@ -154,7 +154,7 @@ func TestSignCmd_ExperimentalPQC(t *testing.T) {
 		}
 		so := options.SignOptions{BundlePath: filepath.Join(td, "declined.json"), Upload: false}
 		err := SignCmd(ctx, nil, ko, so, []string{imgDigest})
-		if err == nil || !strings.Contains(err.Error(), "--experimental-pqc requires uploading to a Rekor v3 transparency log") {
+		if err == nil || !strings.Contains(err.Error(), "requires uploading to a transparency log") {
 			t.Fatalf("expected tlog required error on decline, got: %v", err)
 		}
 	})

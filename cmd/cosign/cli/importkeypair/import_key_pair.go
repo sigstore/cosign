@@ -43,7 +43,7 @@ func ImportKeyPairCmd(ctx context.Context, o options.ImportKeyPairOptions, args 
 	}
 	if pub, pubErr := cryptoutils.UnmarshalPEMToPublicKey(keys.PublicBytes); pubErr == nil {
 		if _, ok := pub.(*mldsa.PublicKey); ok {
-			ui.Warnf(ctx, "Imported an EXPERIMENTAL ML-DSA-44 key pair. PQC support in Cosign is experimental and subject to breaking changes.")
+			ui.Warnf(ctx, "Imported an EXPERIMENTAL ML-DSA key pair. PQC support in Cosign is experimental and subject to breaking changes.")
 		}
 	}
 

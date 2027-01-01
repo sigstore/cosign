@@ -15,11 +15,17 @@
 package cli
 
 import (
+	"crypto/mldsa"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	bundleV2 "github.com/sigstore/protobuf-specs/gen/pb-go/bundle/v2"
 	"github.com/spf13/cobra"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/encoding/protojson"
 )
 
 func execSilent(cmd *cobra.Command, args ...string) error {
@@ -52,10 +58,10 @@ func TestExperimentalPQCFlagExclusions(t *testing.T) {
 			}
 		})
 
-		t.Run(tc.name+" rejects --experimental-pqc with --no-signing-config", func(t *testing.T) {
+		t.Run(tc.name+" requires --key with --no-signing-config", func(t *testing.T) {
 			err := execSilent(tc.build(), append([]string{"--experimental-pqc", "--no-signing-config"}, tc.baseArgs...)...)
-			if err == nil || !strings.Contains(err.Error(), "experimental-pqc") || !strings.Contains(err.Error(), "no-signing-config") {
-				t.Fatalf("expected mutual-exclusion error, got: %v", err)
+			if err == nil || !strings.Contains(err.Error(), "--experimental-pqc requires --key") {
+				t.Fatalf("expected missing key error, got: %v", err)
 			}
 		})
 
@@ -65,15 +71,6 @@ func TestExperimentalPQCFlagExclusions(t *testing.T) {
 			err := execSilent(tc.build(), append([]string{"--sk"}, tc.baseArgs...)...)
 			if err == nil || !strings.Contains(err.Error(), "--sk") {
 				t.Fatalf("expected --sk incompatibility error before TUF, got: %v", err)
-			}
-		})
-
-		t.Run(tc.name+" rejects COSIGN_EXPERIMENTAL_PQC with COSIGN_NO_SIGNING_CONFIG", func(t *testing.T) {
-			t.Setenv("COSIGN_EXPERIMENTAL_PQC", "true")
-			t.Setenv("COSIGN_NO_SIGNING_CONFIG", "true")
-			err := execSilent(tc.build(), tc.baseArgs...)
-			if err == nil || !strings.Contains(err.Error(), "experimental-pqc") || !strings.Contains(err.Error(), "no-signing-config") {
-				t.Fatalf("expected mutual-exclusion error, got: %v", err)
 			}
 		})
 	}
@@ -93,4 +90,42 @@ func TestExperimentalPQCFlagExclusions(t *testing.T) {
 			t.Fatalf("unexpected error: %v", err)
 		}
 	})
+}
+
+func TestExperimentalPQCManagedKeyWithoutServices(t *testing.T) {
+	td := t.TempDir()
+	t.Setenv("COSIGN_PASSWORD", "")
+	t.Setenv("TUF_ROOT", filepath.Join(td, "tuf"))
+	keyPrefix := filepath.Join(td, "cosign")
+	require.NoError(t, execSilent(GenerateKeyPair(), "--algorithm=mldsa-87", "--output-key-prefix="+keyPrefix))
+	blobPath := filepath.Join(td, "blob.txt")
+	require.NoError(t, os.WriteFile(blobPath, []byte("hello"), 0600))
+	predicatePath := filepath.Join(td, "predicate.json")
+	require.NoError(t, os.WriteFile(predicatePath, []byte("{}"), 0600))
+
+	const image = "127.0.0.1:1/repo@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+	for _, tc := range []struct {
+		name string
+		cmd  *cobra.Command
+		args []string
+	}{
+		{"sign", Sign(), []string{"--upload=false", image}},
+		{"sign-blob", SignBlob(), []string{blobPath}},
+		{"attest", Attest(), []string{"--no-upload", "--predicate=" + predicatePath, image}},
+		{"attest-blob", AttestBlob(), []string{"--predicate=" + predicatePath, blobPath}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bundlePath := filepath.Join(t.TempDir(), "bundle.json")
+			args := append([]string{"--experimental-pqc", "--no-signing-config", "--key=" + keyPrefix + ".key", "--bundle=" + bundlePath}, tc.args...)
+			require.NoError(t, execSilent(tc.cmd, args...))
+
+			bundleBytes, err := os.ReadFile(bundlePath)
+			require.NoError(t, err)
+			var b bundleV2.Bundle
+			require.NoError(t, protojson.Unmarshal(bundleBytes, &b))
+			publicKey := b.GetVerificationMaterial().GetPublicKey()
+			require.Len(t, publicKey.GetSignature().GetSignature(), mldsa.MLDSA87().SignatureSize())
+			require.Nil(t, publicKey.GetTimestamps())
+		})
+	}
 }

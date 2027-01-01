@@ -15,12 +15,9 @@
 package cli
 
 import (
-	"errors"
 	"io"
 	"strings"
 	"testing"
-
-	"github.com/sigstore/cosign/v4/pkg/cosign"
 )
 
 func TestGenerateKeyPairCommandRejectsAlgorithmWithKMSAndRemoteTargets(t *testing.T) {
@@ -104,21 +101,6 @@ func TestGenerateKeyPairCommandRejectsEmptyAndUnsupportedMLDSA(t *testing.T) {
 			t.Fatalf("expected invalid algorithm error, got: %v", err)
 		}
 	})
-
-	for _, alg := range []string{"mldsa-65", "mldsa-87"} {
-		t.Run(alg+" rejected via Cobra", func(t *testing.T) {
-			cmd := GenerateKeyPair()
-			cmd.SilenceUsage = true
-			cmd.SilenceErrors = true
-			cmd.SetOut(io.Discard)
-			cmd.SetErr(io.Discard)
-			cmd.SetArgs([]string{"--algorithm=" + alg})
-			err := cmd.Execute()
-			if !errors.Is(err, cosign.ErrUnsupportedMLDSAParameters) {
-				t.Fatalf("expected ErrUnsupportedMLDSAParameters, got: %v", err)
-			}
-		})
-	}
 }
 
 func TestSignBlobRejectsMLDSASigningAlgorithm(t *testing.T) {

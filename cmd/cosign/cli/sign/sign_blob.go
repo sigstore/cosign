@@ -72,13 +72,6 @@ func SignBlobCmd(ctx context.Context, ro *options.RootOptions, ko options.KeyOpt
 		if err := signcommon.ConfirmPrivacyStatement(ctx, ko); err != nil {
 			return err
 		}
-		cred, cleanup, err := signcommon.GetIdentityCredential(ctx, ko)
-		if err != nil {
-			return fmt.Errorf("getting identity credential: %w", err)
-		}
-		if cleanup != nil {
-			defer cleanup()
-		}
 		payload, closePayload, err := getPayload(ctx, payloadPath, crypto.Hash(0))
 		if err != nil {
 			return fmt.Errorf("getting payload: %w", err)
@@ -88,8 +81,7 @@ func SignBlobCmd(ctx context.Context, ro *options.RootOptions, ko options.KeyOpt
 		if err != nil {
 			return fmt.Errorf("reading payload: %w", err)
 		}
-		content := &sign.PlainData{Data: data}
-		bundleBytes, err := cbundle.SignIdentityData(ctx, content, cred, ko.SigningConfig, ko.TrustedMaterial)
+		bundleBytes, err := signcommon.SignPQCBundle(ctx, ko, &sign.PlainData{Data: data})
 		if err != nil {
 			return fmt.Errorf("signing PQC bundle: %w", err)
 		}

@@ -53,8 +53,9 @@ const (
 	RFC3161TimestampKey = static.RFC3161TimestampAnnotationKey
 )
 
-// ErrUnsupportedMLDSAParameters is returned when ML-DSA-65 or ML-DSA-87 is requested.
-var ErrUnsupportedMLDSAParameters = errors.New("only mldsa-44 is currently supported for transparent signing; mldsa-65 and mldsa-87 will be supported in the future for non-transparent signatures")
+// ErrUnsupportedMLDSAParameters is returned when ML-DSA-65 or ML-DSA-87 is used
+// with a transparency log.
+var ErrUnsupportedMLDSAParameters = errors.New("only mldsa-44 is supported with a transparency log; mldsa-65 and mldsa-87 can only sign without one")
 
 var SupportedKeyDetails = []v1.PublicKeyDetails{
 	v1.PublicKeyDetails_PKIX_ECDSA_P256_SHA_256,
@@ -78,6 +79,8 @@ var SupportedKeyPairAlgorithms = []v1.PublicKeyDetails{
 	v1.PublicKeyDetails_PKIX_RSA_PKCS1V15_4096_SHA256,
 	v1.PublicKeyDetails_PKIX_ED25519,
 	v1.PublicKeyDetails_ML_DSA_44,
+	v1.PublicKeyDetails_ML_DSA_65,
+	v1.PublicKeyDetails_ML_DSA_87,
 }
 
 // PassFunc is the function to be called to retrieve the signer password. If
@@ -145,9 +148,6 @@ func GeneratePrivateKeyWithAlgorithm(algo *signature.AlgorithmDetails) (crypto.P
 		if err != nil {
 			return nil, fmt.Errorf("error getting ML-DSA parameters: %w", err)
 		}
-		if params != mldsa.MLDSA44() {
-			return nil, fmt.Errorf("unsupported ML-DSA parameters %s: %w", params, ErrUnsupportedMLDSAParameters)
-		}
 		return mldsa.GenerateKey(params)
 	default:
 		return nil, fmt.Errorf("unsupported key type: %v", currentAlgo.GetKeyType())
@@ -159,7 +159,7 @@ func GeneratePrivateKeyWithAlgorithm(algo *signature.AlgorithmDetails) (crypto.P
 // The private key can be in one of the following formats:
 // - RSA private key (PKCS #1)
 // - ECDSA private key
-// - PKCS #8 private key (RSA, ECDSA, ED25519, or ML-DSA-44).
+// - PKCS #8 private key (RSA, ECDSA, ED25519, or ML-DSA).
 func ImportKeyPair(keyPath string, pf PassFunc) (*KeysBytes, error) {
 	kb, err := os.ReadFile(filepath.Clean(keyPath))
 	if err != nil {
@@ -217,12 +217,8 @@ func ImportKeyPair(keyPath string, pf PassFunc) (*KeysBytes, error) {
 			if k == nil {
 				return nil, errors.New("error validating mldsa key: nil private key")
 			}
-			params, err := cryptoutils.ValidateMLDSAPublicKey(k.PublicKey())
-			if err != nil {
+			if _, err := cryptoutils.ValidateMLDSAPublicKey(k.PublicKey()); err != nil {
 				return nil, fmt.Errorf("error validating mldsa key: %w", err)
-			}
-			if params != mldsa.MLDSA44() {
-				return nil, fmt.Errorf("unsupported ML-DSA parameters %s: %w", params, ErrUnsupportedMLDSAParameters)
 			}
 			pk = k
 		default:

@@ -710,6 +710,8 @@ func TestValidatePQCSigningOpts(t *testing.T) {
 	)
 	assert.NoError(t, err)
 
+	tsaSC := test.NewUnloggedSigningConfig(t, "http://127.0.0.1:1236")
+
 	tests := []struct {
 		name      string
 		ko        options.KeyOpts
@@ -729,9 +731,14 @@ func TestValidatePQCSigningOpts(t *testing.T) {
 		{"rejects TSA ClientKey", options.KeyOpts{ExperimentalPQC: true, TSAClientKey: "k.pem", SigningConfig: v3SC}, "", "", "timestamp authority"},
 		{"rejects TSA ServerName", options.KeyOpts{ExperimentalPQC: true, TSAServerName: "tsa.local", SigningConfig: v3SC}, "", "", "timestamp authority"},
 		{"rejects --signing-algorithm", options.KeyOpts{ExperimentalPQC: true, SigningAlgorithm: "ecdsa-sha2-256-nistp256", SigningConfig: v3SC}, "", "", "--signing-algorithm"},
+		{"valid with key and no services", options.KeyOpts{ExperimentalPQC: true, KeyRef: "k.key", SigningConfig: NewEmptySigningConfig()}, "", "", ""},
+		{"valid with key and timestamp authority", options.KeyOpts{ExperimentalPQC: true, KeyRef: "k.key", TSAClientCACert: "ca.pem", SigningConfig: tsaSC}, "", "", ""},
+		{"rejects no key and no services", options.KeyOpts{ExperimentalPQC: true, SigningConfig: NewEmptySigningConfig()}, "", "", "--key"},
+		{"rejects no key with timestamp authority", options.KeyOpts{ExperimentalPQC: true, SigningConfig: tsaSC}, "", "", "--key"},
 		{"rejects nil SigningConfig", options.KeyOpts{ExperimentalPQC: true}, "", "", "signing config"},
-		{"rejects empty SigningConfig", options.KeyOpts{ExperimentalPQC: true, SigningConfig: NewEmptySigningConfig()}, "", "", "Rekor v3"},
 		{"rejects Rekor v2 only", options.KeyOpts{ExperimentalPQC: true, SigningConfig: v2SC}, "", "", "Rekor v3"},
+		{"rejects key with Rekor v2 only", options.KeyOpts{ExperimentalPQC: true, KeyRef: "k.key", SigningConfig: v2SC}, "", "", "Rekor v3"},
+		{"rejects key with expired Rekor v3", options.KeyOpts{ExperimentalPQC: true, KeyRef: "k.key", SigningConfig: expiredV3SC}, "", "", "Rekor v3"},
 		{"rejects expired Rekor v3", options.KeyOpts{ExperimentalPQC: true, SigningConfig: expiredV3SC}, "", "", "Rekor v3"},
 	}
 	for _, tc := range tests {
@@ -827,7 +834,7 @@ func TestGetIdentityCredential(t *testing.T) {
 			KeyRef:          keyPath,
 			PassFunc:        pass("ecdsa"),
 		})
-		assert.ErrorContains(t, err, "requires an ML-DSA-44 key")
+		assert.ErrorContains(t, err, "requires an ML-DSA key")
 	})
 
 	for _, tc := range []struct {
@@ -837,7 +844,7 @@ func TestGetIdentityCredential(t *testing.T) {
 		{"ML-DSA-65", mldsa.MLDSA65()},
 		{"ML-DSA-87", mldsa.MLDSA87()},
 	} {
-		t.Run("managed "+tc.name+" key rejected with future-support message", func(t *testing.T) {
+		t.Run("managed "+tc.name+" key rejected", func(t *testing.T) {
 			priv, err := mldsa.GenerateKey(tc.params)
 			assert.NoError(t, err)
 			der, err := x509.MarshalPKCS8PrivateKey(priv)
@@ -951,6 +958,52 @@ func TestNewAttestationBundle_ExperimentalPQC(t *testing.T) {
 			assert.Equal(t, cbundle.BundleV20MediaType, pb.GetMediaType())
 			assert.Equal(t, payload, pb.GetPayload().GetPayload())
 			assert.Equal(t, tc.wantSig, len(pb.GetVerificationMaterial().GetTransparencyLogProof().GetSignature().GetSignature()) > 0)
+		})
+	}
+}
+
+func TestSignPQCBundle_ManagedKeyWithoutLog(t *testing.T) {
+	td := t.TempDir()
+	tsa := test.StartMLDSATimestampAuthority(t)
+	trustedRoot, err := root.NewTrustedRoot(root.TrustedRootMediaType01, nil, nil, []root.TimestampingAuthority{tsa}, nil)
+	require.NoError(t, err)
+
+	algo, err := signature.GetAlgorithmDetails(v1.PublicKeyDetails_ML_DSA_65)
+	require.NoError(t, err)
+	keys, err := cosign.GenerateKeyPairWithAlgorithm(&algo, pass("pqc"))
+	require.NoError(t, err)
+	keyPath := filepath.Join(td, "mldsa65.key")
+	require.NoError(t, os.WriteFile(keyPath, keys.PrivateBytes, 0600))
+	ecdsaKeys, err := cosign.GenerateKeyPair(pass("pqc"))
+	require.NoError(t, err)
+	ecdsaKeyPath := filepath.Join(td, "ecdsa.key")
+	require.NoError(t, os.WriteFile(ecdsaKeyPath, ecdsaKeys.PrivateBytes, 0600))
+
+	for _, tc := range []struct {
+		name           string
+		keyPath        string
+		sc             *root.SigningConfig
+		wantTimestamps int
+		wantErr        string
+	}{
+		{"without services", keyPath, NewEmptySigningConfig(), 0, ""},
+		{"with timestamp authority", keyPath, test.NewUnloggedSigningConfig(t, tsa.URI), 1, ""},
+		{"ECDSA key", ecdsaKeyPath, NewEmptySigningConfig(), 0, "requires an ML-DSA key"},
+		{"ML-DSA-65 key with a log", keyPath, makeRekorSigningConfig(t, "http://127.0.0.1:1234", 3), 0, "only mldsa-44 is supported with a transparency log"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ko := options.KeyOpts{ExperimentalPQC: true, KeyRef: tc.keyPath, PassFunc: pass("pqc"), SigningConfig: tc.sc, TrustedMaterial: trustedRoot}
+			bundleBytes, err := SignPQCBundle(t.Context(), ko, &sign.PlainData{DataReader: strings.NewReader("payload")})
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			var pb bundleV2.Bundle
+			require.NoError(t, protojson.Unmarshal(bundleBytes, &pb))
+			publicKey := pb.GetVerificationMaterial().GetPublicKey()
+			require.NotEmpty(t, publicKey.GetSignature().GetSignature())
+			require.Len(t, publicKey.GetTimestamps().GetRfc3161Timestamps(), tc.wantTimestamps)
 		})
 	}
 }

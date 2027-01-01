@@ -22,7 +22,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"reflect"
 	"sync"
@@ -203,25 +202,11 @@ func SignData(ctx context.Context, content sign.Content, keypair sign.Keypair, i
 		}
 	}
 
-	if len(signingConfig.TimestampAuthorityURLs()) != 0 {
-		tsaSvcs, err := root.SelectServices(signingConfig.TimestampAuthorityURLs(),
-			signingConfig.TimestampAuthorityURLsConfig(), sign.TimestampAuthorityAPIVersions, time.Now())
-		if err != nil {
-			log.Fatal(err)
-		}
-		for _, tsaSvc := range tsaSvcs {
-			tsaOpts := &sign.TimestampAuthorityOptions{
-				URL:       tsaSvc.URL,
-				Timeout:   30 * time.Second,
-				Retries:   1,
-				UserAgent: useragent.Get(),
-			}
-			if opts.TSAClientTransport != nil {
-				tsaOpts.Transport = opts.TSAClientTransport
-			}
-			bundleOpts.TimestampAuthorities = append(bundleOpts.TimestampAuthorities, sign.NewTimestampAuthority(tsaOpts))
-		}
+	timestampAuthorities, err := newTimestampAuthorities(signingConfig, opts.TSAClientTransport)
+	if err != nil {
+		return nil, err
 	}
+	bundleOpts.TimestampAuthorities = timestampAuthorities
 
 	var usingRekorV2 bool
 	if len(signingConfig.RekorLogURLs()) != 0 {
@@ -332,7 +317,7 @@ func SignIdentityData(ctx context.Context, content sign.Content, cred sign.Ident
 			return nil, fmt.Errorf("invalid ML-DSA public key: %w", err)
 		}
 		if params != mldsa.MLDSA44() {
-			return nil, fmt.Errorf("unsupported ML-DSA parameters %s: only mldsa-44 is currently supported for transparent signing; mldsa-65 and mldsa-87 will be supported in the future for non-transparent signatures", params)
+			return nil, fmt.Errorf("unsupported ML-DSA parameters %s: only mldsa-44 is supported with a transparency log", params)
 		}
 		if trustedMaterial != nil {
 			verifier, err := signature.LoadDefaultVerifier(mldsaPub)
@@ -355,6 +340,88 @@ func SignIdentityData(ctx context.Context, content sign.Content, cred sign.Ident
 		return nil, fmt.Errorf("error signing identity bundle: %w", err)
 	}
 	return protojson.Marshal(b)
+}
+
+// SignKeyData creates a Bundle v2 with a managed ML-DSA key, without a
+// transparency log. The signature is timestamped if the signing config has a
+// timestamp authority.
+func SignKeyData(ctx context.Context, content sign.Content, keypair sign.Keypair, signingConfig *root.SigningConfig, trustedMaterial root.TrustedMaterial, opts SignOptions) ([]byte, error) {
+	if isNilValue(content) {
+		return nil, errors.New("content must not be nil")
+	}
+	if isNilValue(keypair) {
+		return nil, errors.New("keypair must not be nil")
+	}
+	if trustedMaterial != nil && isNilValue(trustedMaterial) {
+		return nil, errors.New("trusted material must not be nil")
+	}
+	if err := validateUnloggedSigningConfig(signingConfig); err != nil {
+		return nil, err
+	}
+	timestampAuthorities, err := newTimestampAuthorities(signingConfig, opts.TSAClientTransport)
+	if err != nil {
+		return nil, err
+	}
+
+	bundleOpts := sign.KeyBundleOptions{
+		TimestampAuthorities: timestampAuthorities,
+		Context:              ctx,
+	}
+	if trustedMaterial != nil {
+		verifier, err := signature.LoadDefaultVerifier(keypair.GetPublicKey())
+		if err != nil {
+			return nil, fmt.Errorf("loading ML-DSA verifier: %w", err)
+		}
+		bundleOpts.TrustedRoot = &verifyTrustedMaterial{
+			TrustedMaterial:    trustedMaterial,
+			keyTrustedMaterial: root.NewTrustedPublicKeyVerifiers(root.NewExpiringKey(verifier, time.Time{}, time.Time{})),
+		}
+	}
+
+	spinner := ui.NewSpinner(ctx, "Signing artifact...")
+	defer spinner.Stop()
+
+	b, err := sign.KeyBundle(content, keypair, bundleOpts)
+	if err != nil {
+		return nil, fmt.Errorf("error signing key bundle: %w", err)
+	}
+	return protojson.Marshal(b)
+}
+
+// validateUnloggedSigningConfig rejects a signing config that lists a
+// transparency log, so that a signature that should be logged always is.
+func validateUnloggedSigningConfig(signingConfig *root.SigningConfig) error {
+	if signingConfig == nil {
+		return errors.New("signing config is required")
+	}
+	if len(signingConfig.RekorLogURLs()) > 0 {
+		return errors.New("signing config lists a transparency log, so the signature must be logged")
+	}
+	return nil
+}
+
+// newTimestampAuthorities returns a client for each timestamp authority selected
+// by the signing config. It's empty if the signing config doesn't list any.
+func newTimestampAuthorities(signingConfig *root.SigningConfig, transport http.RoundTripper) ([]*sign.TimestampAuthority, error) {
+	if len(signingConfig.TimestampAuthorityURLs()) == 0 {
+		return nil, nil
+	}
+	tsaSvcs, err := root.SelectServices(signingConfig.TimestampAuthorityURLs(),
+		signingConfig.TimestampAuthorityURLsConfig(), sign.TimestampAuthorityAPIVersions, time.Now())
+	if err != nil {
+		return nil, fmt.Errorf("selecting timestamp authority: %w", err)
+	}
+	timestampAuthorities := make([]*sign.TimestampAuthority, 0, len(tsaSvcs))
+	for _, tsaSvc := range tsaSvcs {
+		timestampAuthorities = append(timestampAuthorities, sign.NewTimestampAuthority(&sign.TimestampAuthorityOptions{
+			URL:       tsaSvc.URL,
+			Timeout:   30 * time.Second,
+			Retries:   1,
+			UserAgent: useragent.Get(),
+			Transport: transport,
+		}))
+	}
+	return timestampAuthorities, nil
 }
 
 type verifyTrustedMaterial struct {

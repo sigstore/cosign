@@ -110,5 +110,4 @@ func (o *AttestBlobOptions) AddFlags(cmd *cobra.Command) {
 	_ = cmd.Flags().MarkDeprecated("issue-certificate", "support for this flag will be removed in the future")
 
 	cmd.Flags().BoolVar(&o.ExperimentalPQC, "experimental-pqc", false, ExperimentalPQCFlagUsage)
-	cmd.MarkFlagsMutuallyExclusive("experimental-pqc", "no-signing-config")
 }

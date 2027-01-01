@@ -547,16 +547,20 @@ func TestGenerateAndLoadMLDSA44KeyPair(t *testing.T) {
 	require.NoError(t, sv.VerifySignature(bytes.NewReader(sig), bytes.NewReader(msg)))
 }
 
-func TestGeneratePrivateKeyWithAlgorithm_RejectsMLDSA65And87(t *testing.T) {
-	for _, alg := range []v1.PublicKeyDetails{
-		v1.PublicKeyDetails_ML_DSA_65,
-		v1.PublicKeyDetails_ML_DSA_87,
+func TestGeneratePrivateKeyWithAlgorithm_MLDSA(t *testing.T) {
+	for alg, params := range map[v1.PublicKeyDetails]mldsa.Parameters{
+		v1.PublicKeyDetails_ML_DSA_44: mldsa.MLDSA44(),
+		v1.PublicKeyDetails_ML_DSA_65: mldsa.MLDSA65(),
+		v1.PublicKeyDetails_ML_DSA_87: mldsa.MLDSA87(),
 	} {
 		t.Run(alg.String(), func(t *testing.T) {
 			details, err := signature.GetAlgorithmDetails(alg)
 			require.NoError(t, err)
-			_, err = GeneratePrivateKeyWithAlgorithm(&details)
-			require.ErrorIs(t, err, ErrUnsupportedMLDSAParameters)
+			priv, err := GeneratePrivateKeyWithAlgorithm(&details)
+			require.NoError(t, err)
+			mldsaPriv, ok := priv.(*mldsa.PrivateKey)
+			require.True(t, ok)
+			require.Equal(t, params, mldsaPriv.PublicKey().Parameters())
 		})
 	}
 }
@@ -574,40 +578,25 @@ func TestImportPrivateKey_MLDSA(t *testing.T) {
 		return p
 	}
 
-	t.Run("ML-DSA-44 imports and loads", func(t *testing.T) {
-		priv, err := mldsa.GenerateKey(mldsa.MLDSA44())
-		require.NoError(t, err)
-		p := writePKCS8(t, "mldsa44.pem", priv)
-
-		kb, err := ImportKeyPair(p, pass("import-pass"))
-		require.NoError(t, err)
-
-		sv, err := LoadPrivateKey(kb.PrivateBytes, []byte("import-pass"), nil)
-		require.NoError(t, err)
-		pub, err := sv.PublicKey()
-		require.NoError(t, err)
-		require.True(t, priv.PublicKey().Equal(pub))
-
-		msg := []byte("imported mldsa-44 test message")
-		sig, err := sv.SignMessage(bytes.NewReader(msg))
-		require.NoError(t, err)
-		require.NoError(t, mldsa.Verify(priv.PublicKey(), msg, sig, nil))
-	})
-
-	for _, tc := range []struct {
-		name   string
-		params mldsa.Parameters
-	}{
-		{name: "ML-DSA-65", params: mldsa.MLDSA65()},
-		{name: "ML-DSA-87", params: mldsa.MLDSA87()},
-	} {
-		t.Run(tc.name+" rejected with future-support message", func(t *testing.T) {
-			priv, err := mldsa.GenerateKey(tc.params)
+	for _, params := range []mldsa.Parameters{mldsa.MLDSA44(), mldsa.MLDSA65(), mldsa.MLDSA87()} {
+		t.Run(params.String()+" imports and loads", func(t *testing.T) {
+			priv, err := mldsa.GenerateKey(params)
 			require.NoError(t, err)
-			p := writePKCS8(t, tc.name+".pem", priv)
+			p := writePKCS8(t, params.String()+".pem", priv)
 
-			_, err = ImportKeyPair(p, pass("import-pass"))
-			require.ErrorIs(t, err, ErrUnsupportedMLDSAParameters)
+			kb, err := ImportKeyPair(p, pass("import-pass"))
+			require.NoError(t, err)
+
+			sv, err := LoadPrivateKey(kb.PrivateBytes, []byte("import-pass"), nil)
+			require.NoError(t, err)
+			pub, err := sv.PublicKey()
+			require.NoError(t, err)
+			require.True(t, priv.PublicKey().Equal(pub))
+
+			msg := []byte("imported key test message")
+			sig, err := sv.SignMessage(bytes.NewReader(msg))
+			require.NoError(t, err)
+			require.NoError(t, mldsa.Verify(priv.PublicKey(), msg, sig, nil))
 		})
 	}
 }
@@ -621,6 +610,6 @@ func TestGetSupportedAlgorithmsVsKeyPairAlgorithms(t *testing.T) {
 	keyPairAlgs := GetSupportedKeyPairAlgorithms()
 	require.Contains(t, keyPairAlgs, "mldsa-44")
 	require.Contains(t, keyPairAlgs, "ecdsa-sha2-256-nistp256")
-	require.NotContains(t, keyPairAlgs, "mldsa-65")
-	require.NotContains(t, keyPairAlgs, "mldsa-87")
+	require.Contains(t, keyPairAlgs, "mldsa-65")
+	require.Contains(t, keyPairAlgs, "mldsa-87")
 }

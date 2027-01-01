@@ -108,5 +108,4 @@ func (o *AttestOptions) AddFlags(cmd *cobra.Command) {
 		"optional path to a TrustedRoot JSON file to verify a signature after signing")
 
 	cmd.Flags().BoolVar(&o.ExperimentalPQC, "experimental-pqc", false, ExperimentalPQCFlagUsage)
-	cmd.MarkFlagsMutuallyExclusive("experimental-pqc", "no-signing-config")
 }

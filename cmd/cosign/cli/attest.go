@@ -101,9 +101,6 @@ func Attest() *cobra.Command {
 				BundlePath:                     o.BundlePath,
 				ExperimentalPQC:                o.ExperimentalPQC,
 			}
-			if o.ExperimentalPQC && o.NoSigningConfig {
-				return fmt.Errorf("--experimental-pqc cannot be used with --no-signing-config")
-			}
 			if err := signcommon.ValidatePQCFlags(ko, o.Cert, o.CertChain); err != nil {
 				return err
 			}

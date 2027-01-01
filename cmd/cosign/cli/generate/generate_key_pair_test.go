@@ -21,7 +21,6 @@ import (
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/mldsa"
-	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -96,56 +95,62 @@ func TestGenerateKeyPairWithAlgorithm(t *testing.T) {
 		}
 	})
 
-	t.Run("mldsa-44 generates encrypted ML-DSA-44 keypair", func(t *testing.T) {
-		prefix := filepath.Join(t.TempDir(), "pqc")
-		if err := KeyPairWithAlgorithmCmd(context.Background(), "", prefix, "mldsa-44", nil); err != nil {
-			t.Fatalf("KeyPairWithAlgorithmCmd: %v", err)
-		}
+	for algorithm, params := range map[string]mldsa.Parameters{
+		"mldsa-44": mldsa.MLDSA44(),
+		"mldsa-65": mldsa.MLDSA65(),
+		"mldsa-87": mldsa.MLDSA87(),
+	} {
+		t.Run(algorithm+" generates encrypted keypair", func(t *testing.T) {
+			prefix := filepath.Join(t.TempDir(), "pqc")
+			if err := KeyPairWithAlgorithmCmd(context.Background(), "", prefix, algorithm, nil); err != nil {
+				t.Fatalf("KeyPairWithAlgorithmCmd: %v", err)
+			}
 
-		privPath := prefix + ".key"
-		pubPath := prefix + ".pub"
-		if runtime.GOOS != "windows" {
-			info, err := os.Stat(privPath)
+			privPath := prefix + ".key"
+			pubPath := prefix + ".pub"
+			if runtime.GOOS != "windows" {
+				info, err := os.Stat(privPath)
+				if err != nil {
+					t.Fatalf("stat private key: %v", err)
+				}
+				if perm := info.Mode().Perm(); perm != 0600 {
+					t.Fatalf("expected private key mode 0600, got %o", perm)
+				}
+			}
+
+			privBytes, err := os.ReadFile(privPath)
 			if err != nil {
-				t.Fatalf("stat private key: %v", err)
+				t.Fatalf("reading private key: %v", err)
 			}
-			if perm := info.Mode().Perm(); perm != 0600 {
-				t.Fatalf("expected private key mode 0600, got %o", perm)
+			sv, err := cosign.LoadPrivateKey(privBytes, []byte("test-pass"), nil)
+			if err != nil {
+				t.Fatalf("LoadPrivateKey: %v", err)
 			}
-		}
+			pub, err := sv.PublicKey()
+			if err != nil {
+				t.Fatalf("PublicKey: %v", err)
+			}
+			mldsaPub, ok := pub.(*mldsa.PublicKey)
+			if !ok {
+				t.Fatalf("expected *mldsa.PublicKey, got %T", pub)
+			}
+			if mldsaPub.Parameters() != params {
+				t.Fatalf("expected %s, got %s", params, mldsaPub.Parameters())
+			}
 
-		privBytes, err := os.ReadFile(privPath)
-		if err != nil {
-			t.Fatalf("reading private key: %v", err)
-		}
-		sv, err := cosign.LoadPrivateKey(privBytes, []byte("test-pass"), nil)
-		if err != nil {
-			t.Fatalf("LoadPrivateKey: %v", err)
-		}
-		pub, err := sv.PublicKey()
-		if err != nil {
-			t.Fatalf("PublicKey: %v", err)
-		}
-		mldsaPub, ok := pub.(*mldsa.PublicKey)
-		if !ok {
-			t.Fatalf("expected *mldsa.PublicKey, got %T", pub)
-		}
-		if mldsaPub.Parameters() != mldsa.MLDSA44() {
-			t.Fatalf("expected ML-DSA-44, got %s", mldsaPub.Parameters())
-		}
-
-		pubBytes, err := os.ReadFile(pubPath)
-		if err != nil {
-			t.Fatalf("reading pub key: %v", err)
-		}
-		parsedPub, err := cryptoutils.UnmarshalPEMToPublicKey(pubBytes)
-		if err != nil {
-			t.Fatalf("UnmarshalPEMToPublicKey: %v", err)
-		}
-		if !mldsaPub.Equal(parsedPub) {
-			t.Fatal("public key file does not match decrypted private key")
-		}
-	})
+			pubBytes, err := os.ReadFile(pubPath)
+			if err != nil {
+				t.Fatalf("reading pub key: %v", err)
+			}
+			parsedPub, err := cryptoutils.UnmarshalPEMToPublicKey(pubBytes)
+			if err != nil {
+				t.Fatalf("UnmarshalPEMToPublicKey: %v", err)
+			}
+			if !mldsaPub.Equal(parsedPub) {
+				t.Fatal("public key file does not match decrypted private key")
+			}
+		})
+	}
 
 	t.Run("ed25519 generates Ed25519 keypair", func(t *testing.T) {
 		prefix := filepath.Join(t.TempDir(), "ed25519")
@@ -164,22 +169,6 @@ func TestGenerateKeyPairWithAlgorithm(t *testing.T) {
 			t.Fatalf("expected ed25519.PublicKey, got %T", pub)
 		}
 	})
-
-	for _, algo := range []string{"mldsa-65", "mldsa-87"} {
-		t.Run("rejects "+algo+" with future-support message", func(t *testing.T) {
-			prefix := filepath.Join(t.TempDir(), algo)
-			err := KeyPairWithAlgorithmCmd(context.Background(), "", prefix, algo, nil)
-			if !errors.Is(err, cosign.ErrUnsupportedMLDSAParameters) {
-				t.Fatalf("expected ErrUnsupportedMLDSAParameters, got %v", err)
-			}
-			if _, statErr := os.Stat(prefix + ".key"); !os.IsNotExist(statErr) {
-				t.Fatalf("expected no private key file written on error")
-			}
-			if _, statErr := os.Stat(prefix + ".pub"); !os.IsNotExist(statErr) {
-				t.Fatalf("expected no public key file written on error")
-			}
-		})
-	}
 
 	for _, algo := range []string{"bogus-alg", "rsa-sign-pss-2048-sha256"} {
 		t.Run("rejects invalid algorithm "+algo, func(t *testing.T) {

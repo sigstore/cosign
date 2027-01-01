@@ -41,6 +41,6 @@ func (o *GenerateKeyPairOptions) AddFlags(cmd *cobra.Command) {
 		"name used for generated .pub and .key files (defaults to `cosign`)")
 	cmd.Flags().StringVar(&o.Algorithm, "algorithm", "",
 		fmt.Sprintf("key algorithm to generate (defaults to ecdsa-sha2-256-nistp256). Supported algorithms: %s. "+
-			"Note: mldsa-44 is EXPERIMENTAL and only supported for transparent PQC signing; mldsa-65 and mldsa-87 will be supported in the future for non-transparent signatures",
+			"Note: the mldsa algorithms are EXPERIMENTAL and can only be used with --experimental-pqc. mldsa-65 and mldsa-87 can't be used with a transparency log",
 			strings.Join(cosign.GetSupportedKeyPairAlgorithms(), ", ")))
 }

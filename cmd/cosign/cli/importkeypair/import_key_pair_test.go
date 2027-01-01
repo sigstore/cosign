@@ -22,7 +22,6 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
-	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -106,66 +105,44 @@ func TestImportOfMLDSAKeys(t *testing.T) {
 		return keyPath, priv
 	}
 
-	t.Run("ML-DSA-44 imports via CLI", func(t *testing.T) {
-		inPath, priv := writePKCS8(t, "mldsa44.pem", mldsa.MLDSA44())
-		outPrefix := filepath.Join(td, "imported-mldsa44")
-		err := ImportKeyPairCmd(context.Background(), options.ImportKeyPairOptions{
-			Key:              inPath,
-			OutputKeyPrefix:  outPrefix,
-			SkipConfirmation: true,
-		}, nil)
-		if err != nil {
-			t.Fatalf("ImportKeyPairCmd: %v", err)
-		}
-
-		privPath := outPrefix + ".key"
-		if runtime.GOOS != "windows" {
-			info, err := os.Stat(privPath)
-			if err != nil {
-				t.Fatalf("stat private key: %v", err)
-			}
-			if perm := info.Mode().Perm(); perm != 0600 {
-				t.Fatalf("expected mode 0600, got %o", perm)
-			}
-		}
-
-		privBytes, err := os.ReadFile(privPath)
-		if err != nil {
-			t.Fatalf("reading imported private key: %v", err)
-		}
-		sv, err := cosign.LoadPrivateKey(privBytes, []byte("mldsa-pass"), nil)
-		if err != nil {
-			t.Fatalf("LoadPrivateKey: %v", err)
-		}
-		pub, err := sv.PublicKey()
-		if err != nil {
-			t.Fatalf("PublicKey: %v", err)
-		}
-		if !priv.PublicKey().Equal(pub) {
-			t.Fatal("imported public key does not match original ML-DSA-44 key")
-		}
-	})
-
-	for _, tc := range []struct {
-		name   string
-		params mldsa.Parameters
-	}{
-		{name: "ML-DSA-65", params: mldsa.MLDSA65()},
-		{name: "ML-DSA-87", params: mldsa.MLDSA87()},
-	} {
-		t.Run(tc.name+" rejected via CLI", func(t *testing.T) {
-			inPath, _ := writePKCS8(t, tc.name+".pem", tc.params)
-			outPrefix := filepath.Join(td, "imported-"+tc.name)
+	for _, params := range []mldsa.Parameters{mldsa.MLDSA44(), mldsa.MLDSA65(), mldsa.MLDSA87()} {
+		t.Run(params.String()+" imports via CLI", func(t *testing.T) {
+			inPath, priv := writePKCS8(t, params.String()+".pem", params)
+			outPrefix := filepath.Join(td, "imported-"+params.String())
 			err := ImportKeyPairCmd(context.Background(), options.ImportKeyPairOptions{
 				Key:              inPath,
 				OutputKeyPrefix:  outPrefix,
 				SkipConfirmation: true,
 			}, nil)
-			if !errors.Is(err, cosign.ErrUnsupportedMLDSAParameters) {
-				t.Fatalf("expected ErrUnsupportedMLDSAParameters, got %v", err)
+			if err != nil {
+				t.Fatalf("ImportKeyPairCmd: %v", err)
 			}
-			if _, statErr := os.Stat(outPrefix + ".key"); !os.IsNotExist(statErr) {
-				t.Fatalf("expected no output key file written on error")
+
+			privPath := outPrefix + ".key"
+			if runtime.GOOS != "windows" {
+				info, err := os.Stat(privPath)
+				if err != nil {
+					t.Fatalf("stat private key: %v", err)
+				}
+				if perm := info.Mode().Perm(); perm != 0600 {
+					t.Fatalf("expected mode 0600, got %o", perm)
+				}
+			}
+
+			privBytes, err := os.ReadFile(privPath)
+			if err != nil {
+				t.Fatalf("reading imported private key: %v", err)
+			}
+			sv, err := cosign.LoadPrivateKey(privBytes, []byte("mldsa-pass"), nil)
+			if err != nil {
+				t.Fatalf("LoadPrivateKey: %v", err)
+			}
+			pub, err := sv.PublicKey()
+			if err != nil {
+				t.Fatalf("PublicKey: %v", err)
+			}
+			if !priv.PublicKey().Equal(pub) {
+				t.Fatal("imported public key does not match original key")
 			}
 		})
 	}
