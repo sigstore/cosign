@@ -27,8 +27,8 @@ func ImportKeyPair() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "import-key-pair",
-		Short: "Imports a PEM-encoded RSA, EC, Ed25519, or ML-DSA-44 private key",
-		Long:  "Imports a PEM-encoded RSA, EC, Ed25519, or ML-DSA-44 private key for signing.",
+		Short: "Imports a PEM-encoded RSA, EC, Ed25519, or ML-DSA private key",
+		Long:  "Imports a PEM-encoded RSA, EC, Ed25519, or ML-DSA private key for signing.",
 		Example: `  cosign import-key-pair  --key openssl.key --output-key-prefix my-key
 
   # import PEM-encoded private key and write to import-cosign.key and import-cosign.pub files

@@ -1,10 +1,10 @@
 ## cosign import-key-pair
 
-Imports a PEM-encoded RSA, EC, Ed25519, or ML-DSA-44 private key
+Imports a PEM-encoded RSA, EC, Ed25519, or ML-DSA private key
 
 ### Synopsis
 
-Imports a PEM-encoded RSA, EC, Ed25519, or ML-DSA-44 private key for signing.
+Imports a PEM-encoded RSA, EC, Ed25519, or ML-DSA private key for signing.
 
 ```
 cosign import-key-pair [flags]

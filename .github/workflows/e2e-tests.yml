@@ -76,6 +76,26 @@ jobs:
         shell: bash
         run: ./test/e2e_test_pkcs11.sh
 
+  e2e-pqc:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Extract version of Go to use
+        run: echo "GOVERSION=$(awk -F'[:@]' '/FROM golang/{print $2; exit}' Dockerfile)" >> $GITHUB_ENV
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '${{ env.GOVERSION }}'
+          check-latest: true
+          cache: false
+
+      - name: Run post-quantum end-to-end tests
+        run: ./test/e2e_test_pqc.sh
+
   e2e-kms:
     runs-on: ubuntu-latest
     services:
