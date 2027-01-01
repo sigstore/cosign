@@ -75,18 +75,18 @@ func TestExperimentalPQCFlagExclusions(t *testing.T) {
 		})
 	}
 
-	t.Run("sign-blob rejects --signing-algorithm with --experimental-pqc", func(t *testing.T) {
+	t.Run("sign-blob rejects classical --signing-algorithm with --experimental-pqc", func(t *testing.T) {
 		err := execSilent(SignBlob(), "--experimental-pqc", "--signing-algorithm=ecdsa-sha2-256-nistp256", "--bundle=out.json", "blob.txt")
-		if err == nil || !strings.Contains(err.Error(), "--signing-algorithm is not supported with --experimental-pqc") {
+		if err == nil || !strings.Contains(err.Error(), "invalid signing algorithm for --experimental-pqc") {
 			t.Fatalf("unexpected error: %v", err)
 		}
 	})
 
-	t.Run("sign-blob rejects COSIGN_SIGNING_ALGORITHM with COSIGN_EXPERIMENTAL_PQC", func(t *testing.T) {
+	t.Run("sign-blob rejects classical COSIGN_SIGNING_ALGORITHM with COSIGN_EXPERIMENTAL_PQC", func(t *testing.T) {
 		t.Setenv("COSIGN_EXPERIMENTAL_PQC", "true")
 		t.Setenv("COSIGN_SIGNING_ALGORITHM", "ecdsa-sha2-256-nistp256")
 		err := execSilent(SignBlob(), "--bundle=out.json", "blob.txt")
-		if err == nil || !strings.Contains(err.Error(), "--signing-algorithm is not supported with --experimental-pqc") {
+		if err == nil || !strings.Contains(err.Error(), "invalid signing algorithm for --experimental-pqc") {
 			t.Fatalf("unexpected error: %v", err)
 		}
 	})

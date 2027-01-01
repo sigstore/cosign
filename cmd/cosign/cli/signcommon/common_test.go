@@ -711,6 +711,8 @@ func TestValidatePQCSigningOpts(t *testing.T) {
 	assert.NoError(t, err)
 
 	tsaSC := test.NewUnloggedSigningConfig(t, "http://127.0.0.1:1236")
+	fulcio := root.Service{URL: "http://127.0.0.1:1237", MajorAPIVersion: 1, ValidityPeriodStart: time.Now().Add(-time.Hour)}
+	pkiSC := test.NewUnloggedSigningConfig(t, "http://127.0.0.1:1236").AddFulcioCertificateAuthorityURLs(fulcio)
 
 	tests := []struct {
 		name      string
@@ -723,14 +725,23 @@ func TestValidatePQCSigningOpts(t *testing.T) {
 		{"valid with Rekor v3", options.KeyOpts{ExperimentalPQC: true, SigningConfig: v3SC}, "", "", ""},
 		{"valid with mixed Rekor v2 and v3", options.KeyOpts{ExperimentalPQC: true, SigningConfig: mixedSC}, "", "", ""},
 		{"rejects --sk", options.KeyOpts{ExperimentalPQC: true, Sk: true, SigningConfig: v3SC}, "", "", "--sk"},
-		{"rejects --certificate", options.KeyOpts{ExperimentalPQC: true, SigningConfig: v3SC}, "cert.pem", "", "--certificate"},
-		{"rejects --certificate-chain", options.KeyOpts{ExperimentalPQC: true, SigningConfig: v3SC}, "", "chain.pem", "--certificate"},
+		{"rejects --certificate with a log", options.KeyOpts{ExperimentalPQC: true, KeyRef: "k.key", SigningConfig: v3SC}, "cert.pem", "", "a transparency log"},
+		{"rejects --certificate-chain with a log", options.KeyOpts{ExperimentalPQC: true, KeyRef: "k.key", SigningConfig: v3SC}, "", "chain.pem", "a transparency log"},
+		{"rejects --certificate without a key", options.KeyOpts{ExperimentalPQC: true, SigningConfig: pkiSC}, "cert.pem", "", "require --key"},
+		{"rejects --certificate without a timestamp authority", options.KeyOpts{ExperimentalPQC: true, KeyRef: "k.key", SigningConfig: NewEmptySigningConfig()}, "cert.pem", "", "a timestamp authority"},
+		{"rejects Fulcio without a timestamp authority", options.KeyOpts{ExperimentalPQC: true, SigningConfig: NewEmptySigningConfig().AddFulcioCertificateAuthorityURLs(fulcio)}, "", "", "a timestamp authority"},
+		{"valid with --certificate", options.KeyOpts{ExperimentalPQC: true, KeyRef: "k.key", SigningConfig: tsaSC}, "cert.pem", "chain.pem", ""},
+		{"valid with Fulcio", options.KeyOpts{ExperimentalPQC: true, SigningConfig: pkiSC}, "", "", ""},
+		{"valid with Fulcio and --signing-algorithm", options.KeyOpts{ExperimentalPQC: true, SigningAlgorithm: "mldsa-87", SigningConfig: pkiSC}, "", "", ""},
+		{"valid with key and Fulcio", options.KeyOpts{ExperimentalPQC: true, KeyRef: "k.key", SigningConfig: pkiSC}, "", "", ""},
 		{"rejects --issue-certificate", options.KeyOpts{ExperimentalPQC: true, IssueCertificateForExistingKey: true, SigningConfig: v3SC}, "", "", "--issue-certificate"},
 		{"rejects TSA CACert", options.KeyOpts{ExperimentalPQC: true, TSAClientCACert: "ca.pem", SigningConfig: v3SC}, "", "", "timestamp authority"},
 		{"rejects TSA ClientCert", options.KeyOpts{ExperimentalPQC: true, TSAClientCert: "c.pem", SigningConfig: v3SC}, "", "", "timestamp authority"},
 		{"rejects TSA ClientKey", options.KeyOpts{ExperimentalPQC: true, TSAClientKey: "k.pem", SigningConfig: v3SC}, "", "", "timestamp authority"},
 		{"rejects TSA ServerName", options.KeyOpts{ExperimentalPQC: true, TSAServerName: "tsa.local", SigningConfig: v3SC}, "", "", "timestamp authority"},
-		{"rejects --signing-algorithm", options.KeyOpts{ExperimentalPQC: true, SigningAlgorithm: "ecdsa-sha2-256-nistp256", SigningConfig: v3SC}, "", "", "--signing-algorithm"},
+		{"rejects --signing-algorithm with a log", options.KeyOpts{ExperimentalPQC: true, SigningAlgorithm: "mldsa-44", SigningConfig: v3SC}, "", "", "a transparency log"},
+		{"rejects --signing-algorithm with a key", options.KeyOpts{ExperimentalPQC: true, KeyRef: "k.key", SigningAlgorithm: "mldsa-44", SigningConfig: tsaSC}, "", "", "cannot be used with --key"},
+		{"rejects classical --signing-algorithm", options.KeyOpts{ExperimentalPQC: true, SigningAlgorithm: "ecdsa-sha2-256-nistp256", SigningConfig: pkiSC}, "", "", "invalid signing algorithm"},
 		{"valid with key and no services", options.KeyOpts{ExperimentalPQC: true, KeyRef: "k.key", SigningConfig: NewEmptySigningConfig()}, "", "", ""},
 		{"valid with key and timestamp authority", options.KeyOpts{ExperimentalPQC: true, KeyRef: "k.key", TSAClientCACert: "ca.pem", SigningConfig: tsaSC}, "", "", ""},
 		{"rejects no key and no services", options.KeyOpts{ExperimentalPQC: true, SigningConfig: NewEmptySigningConfig()}, "", "", "--key"},
@@ -993,7 +1004,7 @@ func TestSignPQCBundle_ManagedKeyWithoutLog(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ko := options.KeyOpts{ExperimentalPQC: true, KeyRef: tc.keyPath, PassFunc: pass("pqc"), SigningConfig: tc.sc, TrustedMaterial: trustedRoot}
-			bundleBytes, err := SignPQCBundle(t.Context(), ko, &sign.PlainData{DataReader: strings.NewReader("payload")})
+			bundleBytes, err := SignPQCBundle(t.Context(), ko, "", "", &sign.PlainData{DataReader: strings.NewReader("payload")})
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)
 				return
@@ -1004,6 +1015,71 @@ func TestSignPQCBundle_ManagedKeyWithoutLog(t *testing.T) {
 			publicKey := pb.GetVerificationMaterial().GetPublicKey()
 			require.NotEmpty(t, publicKey.GetSignature().GetSignature())
 			require.Len(t, publicKey.GetTimestamps().GetRfc3161Timestamps(), tc.wantTimestamps)
+		})
+	}
+}
+
+func TestSignPQCBundle_CertificateWithoutLog(t *testing.T) {
+	td := t.TempDir()
+	writeFile := func(name string, contents []byte) string {
+		path := filepath.Join(td, name)
+		require.NoError(t, os.WriteFile(path, contents, 0600))
+		return path
+	}
+	ca := test.StartMLDSACertificateAuthority(t)
+	tsa := test.StartMLDSATimestampAuthority(t)
+	trustedRoot, err := root.NewTrustedRoot(root.TrustedRootMediaType01, []root.CertificateAuthority{&ca.FulcioCertificateAuthority}, nil, []root.TimestampingAuthority{tsa}, nil)
+	require.NoError(t, err)
+
+	algo, err := signature.GetAlgorithmDetails(v1.PublicKeyDetails_ML_DSA_65)
+	require.NoError(t, err)
+	keys, err := cosign.GenerateKeyPairWithAlgorithm(&algo, pass("pqc"))
+	require.NoError(t, err)
+	keyPath := writeFile("mldsa65.key", keys.PrivateBytes)
+	pub, err := cryptoutils.UnmarshalPEMToPublicKey(keys.PublicBytes)
+	require.NoError(t, err)
+	leaf, err := ca.Issue(pub)
+	require.NoError(t, err)
+	leafPEM, err := cryptoutils.MarshalCertificateToPEM(leaf)
+	require.NoError(t, err)
+	chainPEM, err := cryptoutils.MarshalCertificatesToPEM([]*x509.Certificate{ca.Intermediates[0], ca.Root})
+	require.NoError(t, err)
+	certPath, chainPath := writeFile("leaf.pem", leafPEM), writeFile("chain.pem", chainPEM)
+	ecdsaKeyPath, ecdsaCertPath, _, _, _, _ := generateCertificateFiles(t, td, pass("pqc"))
+
+	for _, tc := range []struct {
+		name              string
+		ko                options.KeyOpts
+		cert, chain       string
+		wantParams        mldsa.Parameters
+		wantIntermediates int
+		wantErr           string
+	}{
+		{name: "Fulcio", ko: options.KeyOpts{IDToken: test.FakeIdentityToken()}, wantParams: mldsa.MLDSA44()},
+		{name: "Fulcio with ML-DSA-87", ko: options.KeyOpts{IDToken: test.FakeIdentityToken(), SigningAlgorithm: "mldsa-87"}, wantParams: mldsa.MLDSA87()},
+		{name: "certificate", ko: options.KeyOpts{KeyRef: keyPath}, cert: certPath, wantParams: mldsa.MLDSA65()},
+		{name: "certificate chain", ko: options.KeyOpts{KeyRef: keyPath}, cert: certPath, chain: chainPath, wantParams: mldsa.MLDSA65(), wantIntermediates: 1},
+		{name: "chain without certificate", ko: options.KeyOpts{KeyRef: keyPath}, chain: chainPath, wantErr: "no leaf certificate"},
+		{name: "ECDSA certificate", ko: options.KeyOpts{KeyRef: ecdsaKeyPath}, cert: ecdsaCertPath, wantErr: "requires an ML-DSA key"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.ko.ExperimentalPQC = true
+			tc.ko.PassFunc = pass("pqc")
+			tc.ko.SigningConfig = test.NewUnloggedSigningConfig(t, tsa.URI).AddFulcioCertificateAuthorityURLs(ca.Service())
+			tc.ko.TrustedMaterial = trustedRoot
+			require.NoError(t, ValidatePQCSigningOpts(tc.ko, tc.cert, tc.chain))
+			bundleBytes, err := SignPQCBundle(t.Context(), tc.ko, tc.cert, tc.chain, &sign.PlainData{DataReader: strings.NewReader("payload")})
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			var pb bundleV2.Bundle
+			require.NoError(t, protojson.Unmarshal(bundleBytes, &pb))
+			certificate := pb.GetVerificationMaterial().GetCertificate()
+			require.Len(t, certificate.GetSignature().GetSignature(), tc.wantParams.SignatureSize())
+			require.Len(t, certificate.GetTimestamps().GetRfc3161Timestamps(), 1)
+			require.Len(t, certificate.GetIntermediates().GetCertificates(), tc.wantIntermediates)
 		})
 	}
 }

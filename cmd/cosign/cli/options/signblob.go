@@ -111,7 +111,9 @@ func (o *SignBlobOptions) AddFlags(cmd *cobra.Command) {
 	_ = cmd.Flags().MarkDeprecated("issue-certificate", "support for this flag will be removed in the future")
 
 	keyAlgorithmTypes := cosign.GetSupportedAlgorithms()
-	keyAlgorithmHelp := fmt.Sprintf("signing algorithm to use for signing/hashing (allowed %s)", strings.Join(keyAlgorithmTypes, ", "))
+	pqcAlgorithmTypes := cosign.GetPQCAlgorithms()
+	keyAlgorithmHelp := fmt.Sprintf("signing algorithm to use for signing/hashing (allowed %s). With --experimental-pqc and a certificate from Fulcio, allowed %s (default %s)",
+		strings.Join(keyAlgorithmTypes, ", "), strings.Join(pqcAlgorithmTypes, ", "), pqcAlgorithmTypes[0])
 	defaultKeyFlag, _ := signature.FormatSignatureAlgorithmFlag(v1.PublicKeyDetails_PKIX_ECDSA_P256_SHA_256)
 	cmd.Flags().StringVar(&o.SigningAlgorithm, "signing-algorithm", defaultKeyFlag, keyAlgorithmHelp)
 

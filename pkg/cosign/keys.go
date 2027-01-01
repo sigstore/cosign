@@ -350,6 +350,16 @@ func GetSupportedAlgorithms() []string {
 	return formatSupportedAlgorithms(SupportedKeyDetails)
 }
 
+// GetPQCAlgorithms returns a list of algorithm flags supported for signing with
+// --experimental-pqc.
+func GetPQCAlgorithms() []string {
+	return formatSupportedAlgorithms([]v1.PublicKeyDetails{
+		v1.PublicKeyDetails_ML_DSA_44,
+		v1.PublicKeyDetails_ML_DSA_65,
+		v1.PublicKeyDetails_ML_DSA_87,
+	})
+}
+
 // GetSupportedKeyPairAlgorithms returns a sorted list of algorithm flags
 // supported by cosign generate-key-pair.
 func GetSupportedKeyPairAlgorithms() []string {

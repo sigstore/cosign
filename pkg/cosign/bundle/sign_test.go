@@ -770,6 +770,69 @@ func TestSignKeyData_Errors(t *testing.T) {
 	}
 }
 
+func TestSignPKIData(t *testing.T) {
+	ca := test.StartMLDSACertificateAuthority(t)
+	tsa := test.StartMLDSATimestampAuthority(t)
+	trustedRoot, err := root.NewTrustedRoot(root.TrustedRootMediaType01, []root.CertificateAuthority{&ca.FulcioCertificateAuthority}, nil, []root.TimestampingAuthority{tsa}, nil)
+	require.NoError(t, err)
+	tsaOnly := test.NewUnloggedSigningConfig(t, tsa.URI)
+	keypair, err := sign.NewMLDSAKeypair(sign.WithMLDSAParameters(mldsa.MLDSA65()))
+	require.NoError(t, err)
+	leaf, err := ca.Issue(keypair.GetPublicKey())
+	require.NoError(t, err)
+	toPEM := func(certs ...*x509.Certificate) []byte {
+		certsPEM, err := cryptoutils.MarshalCertificatesToPEM(certs)
+		require.NoError(t, err)
+		return certsPEM
+	}
+	otherKeypair, err := sign.NewMLDSAKeypair()
+	require.NoError(t, err)
+	token := test.FakeIdentityToken()
+
+	for _, tc := range []struct {
+		name              string
+		keypair           sign.Keypair
+		token             string
+		cert, chain       []byte
+		sc                *root.SigningConfig
+		tm                root.TrustedMaterial
+		wantIntermediates int
+		wantErr           string
+	}{
+		{name: "Fulcio", keypair: keypair, token: token, sc: test.NewUnloggedSigningConfig(t, tsa.URI).AddFulcioCertificateAuthorityURLs(ca.Service()), tm: trustedRoot},
+		{name: "certificate", keypair: keypair, cert: toPEM(leaf), sc: tsaOnly, tm: trustedRoot},
+		{name: "certificate chain", keypair: keypair, cert: toPEM(leaf), chain: toPEM(ca.Intermediates[0], ca.Root), sc: tsaOnly, tm: trustedRoot, wantIntermediates: 1},
+		{name: "no trusted root", keypair: keypair, cert: toPEM(leaf), sc: tsaOnly},
+		{name: "nil keypair", cert: toPEM(leaf), sc: tsaOnly, wantErr: "keypair must not be nil"},
+		{name: "nil trusted material", keypair: keypair, cert: toPEM(leaf), sc: tsaOnly, tm: (*root.TrustedRoot)(nil), wantErr: "trusted material must not be nil"},
+		{name: "nil signing config", keypair: keypair, cert: toPEM(leaf), wantErr: "signing config is required"},
+		{name: "signing config with a log", keypair: keypair, cert: toPEM(leaf), sc: makeTestSigningConfig(t, root.Service{URL: "http://127.0.0.1:1", MajorAPIVersion: 3}), wantErr: "must be logged"},
+		{name: "no certificate or token", keypair: keypair, sc: tsaOnly, wantErr: "a certificate or an identity token is required"},
+		{name: "no Fulcio", keypair: keypair, token: token, sc: tsaOnly, wantErr: "no fulcio URLs"},
+		{name: "no timestamp authority", keypair: keypair, cert: toPEM(leaf), sc: test.NewUnloggedSigningConfig(t), wantErr: "at least one timestamp authority is required"},
+		{name: "certificate for another key", keypair: otherKeypair, cert: toPEM(leaf), sc: tsaOnly, wantErr: "issued for a different key"},
+		{name: "untrusted certificate authority", keypair: keypair, cert: toPEM(leaf), sc: tsaOnly, tm: newUnloggedTrustedRoot(t, tsa), wantErr: "failed to verify leaf certificate"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bundleBytes, err := SignPKIData(t.Context(), &sign.PlainData{DataReader: strings.NewReader("payload")}, tc.keypair, tc.token, tc.cert, tc.chain, tc.sc, tc.tm, SignOptions{})
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			var b bundleV2.Bundle
+			require.NoError(t, protojson.Unmarshal(bundleBytes, &b))
+			certificate := b.GetVerificationMaterial().GetCertificate()
+			require.Len(t, certificate.GetSignature().GetSignature(), mldsa.MLDSA65().SignatureSize())
+			require.Len(t, certificate.GetTimestamps().GetRfc3161Timestamps(), 1)
+			require.Len(t, certificate.GetIntermediates().GetCertificates(), tc.wantIntermediates)
+			if tc.cert != nil {
+				require.Equal(t, leaf.Raw, certificate.GetCertificate().GetRawBytes())
+			}
+		})
+	}
+}
+
 func TestSignData_RejectsMLDSAForV1Bundles(t *testing.T) {
 	sc := makeTestSigningConfig(t)
 	content := &sign.PlainData{DataReader: strings.NewReader("hello")}

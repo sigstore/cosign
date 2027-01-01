@@ -81,7 +81,7 @@ func SignBlobCmd(ctx context.Context, ro *options.RootOptions, ko options.KeyOpt
 		if err != nil {
 			return fmt.Errorf("reading payload: %w", err)
 		}
-		bundleBytes, err := signcommon.SignPQCBundle(ctx, ko, &sign.PlainData{Data: data})
+		bundleBytes, err := signcommon.SignPQCBundle(ctx, ko, certPath, certChainPath, &sign.PlainData{Data: data})
 		if err != nil {
 			return fmt.Errorf("signing PQC bundle: %w", err)
 		}

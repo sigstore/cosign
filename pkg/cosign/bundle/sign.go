@@ -388,6 +388,59 @@ func SignKeyData(ctx context.Context, content sign.Content, keypair sign.Keypair
 	return protojson.Marshal(b)
 }
 
+// SignPKIData creates a Bundle v2 with a certificate for an ML-DSA key, without a
+// transparency log. The certificate is either the given one, or requested from the
+// signing config's Fulcio instance using the identity token. The signing config must
+// have a timestamp authority.
+func SignPKIData(ctx context.Context, content sign.Content, keypair sign.Keypair, idToken string, cert, certChain []byte, signingConfig *root.SigningConfig, trustedMaterial root.TrustedMaterial, opts SignOptions) ([]byte, error) {
+	if isNilValue(content) {
+		return nil, errors.New("content must not be nil")
+	}
+	if isNilValue(keypair) {
+		return nil, errors.New("keypair must not be nil")
+	}
+	if trustedMaterial != nil && isNilValue(trustedMaterial) {
+		return nil, errors.New("trusted material must not be nil")
+	}
+	if err := validateUnloggedSigningConfig(signingConfig); err != nil {
+		return nil, err
+	}
+
+	bundleOpts := sign.PKIBundleOptions{
+		Context:     ctx,
+		TrustedRoot: trustedMaterial,
+	}
+	switch {
+	case len(cert) > 0 && len(certChain) > 0:
+		bundleOpts.CertificateChainProvider = &localCertChainProvider{cert: cert, chain: certChain}
+	case len(cert) > 0:
+		bundleOpts.CertificateProvider = &localCertProvider{cert: cert}
+	case idToken != "":
+		provider, err := newFulcioProvider(signingConfig)
+		if err != nil {
+			return nil, err
+		}
+		bundleOpts.CertificateProvider = provider
+		bundleOpts.CertificateProviderOptions = &sign.CertificateProviderOptions{IDToken: idToken}
+	default:
+		return nil, errors.New("a certificate or an identity token is required")
+	}
+	var err error
+	bundleOpts.TimestampAuthorities, err = newTimestampAuthorities(signingConfig, opts.TSAClientTransport)
+	if err != nil {
+		return nil, err
+	}
+
+	spinner := ui.NewSpinner(ctx, "Signing artifact...")
+	defer spinner.Stop()
+
+	b, err := sign.PKIBundle(content, keypair, bundleOpts)
+	if err != nil {
+		return nil, fmt.Errorf("error signing PKI bundle: %w", err)
+	}
+	return protojson.Marshal(b)
+}
+
 // validateUnloggedSigningConfig rejects a signing config that lists a
 // transparency log, so that a signature that should be logged always is.
 func validateUnloggedSigningConfig(signingConfig *root.SigningConfig) error {
