@@ -87,7 +87,7 @@ func upgradeBundle(ctx context.Context, data []byte, rekorClient *client.Rekor) 
 	case "application/vnd.dev.sigstore.bundle+json;version=0.2":
 		ui.Infof(ctx, "Upgrading from v0.2 to v0.3...")
 	default:
-		return nil, fmt.Errorf("unsupported bundle version: %s", bundle.MediaType)
+		return nil, fmt.Errorf("unsupported bundle version: %s", sanitizeTerminalOutput(bundle.MediaType))
 	}
 
 	if chainContent, ok := bundle.VerificationMaterial.Content.(*protobundle.VerificationMaterial_X509CertificateChain); ok {
@@ -111,7 +111,7 @@ func upgradeBundle(ctx context.Context, data []byte, rekorClient *client.Rekor) 
 				} else {
 					identity = "<none>"
 				}
-				ui.Infof(ctx, "  Certificate %d Identity: %s", i, identity)
+				ui.Infof(ctx, "  Certificate %d Identity: %s", i, sanitizeTerminalOutput(identity))
 			}
 			bundle.VerificationMaterial.Content = &protobundle.VerificationMaterial_Certificate{
 				Certificate: certChain[0],

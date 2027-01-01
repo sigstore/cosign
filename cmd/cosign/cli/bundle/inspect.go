@@ -191,10 +191,11 @@ func (n *node) addChild(label, value string) *node {
 func (n *node) print(w io.Writer, depth int) {
 	if n.Label != "" {
 		indent := strings.Repeat("  ", depth)
+		label := sanitizeTerminalOutput(n.Label)
 		if n.Value != "" {
-			fmt.Fprintf(w, "%s- %s: %s\n", indent, n.Label, n.Value)
+			fmt.Fprintf(w, "%s- %s: %s\n", indent, label, sanitizeTerminalOutput(n.Value))
 		} else {
-			fmt.Fprintf(w, "%s- %s:\n", indent, n.Label)
+			fmt.Fprintf(w, "%s- %s:\n", indent, label)
 		}
 		depth++
 	}
