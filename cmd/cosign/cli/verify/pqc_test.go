@@ -182,10 +182,8 @@ func TestPQCOnlyHelpersAndHeader(t *testing.T) {
 	require.Contains(t, stderr.String(), "EXPERIMENTAL")
 	require.Contains(t, stderr.String(), "--experimental-pqc-only")
 
-	require.NoError(t, ValidatePQCOnlyFlags(false, false, false))
-	require.ErrorContains(t, ValidatePQCOnlyFlags(true, false, false), "--rekor-threshold=0")
-	require.ErrorContains(t, ValidatePQCOnlyFlags(false, true, false), "--sk")
-	require.ErrorContains(t, ValidatePQCOnlyFlags(false, false, true), "--timestamp-threshold")
+	require.NoError(t, ValidatePQCOnlyFlags(false))
+	require.ErrorContains(t, ValidatePQCOnlyFlags(true), "--sk")
 
 	mldsa44, err := mldsa.GenerateKey(mldsa.MLDSA44())
 	require.NoError(t, err)
@@ -205,21 +203,24 @@ func TestPQCOnlyHelpersAndHeader(t *testing.T) {
 	require.NoError(t, err)
 	var typedNilSV *signature.ECDSAVerifier
 
-	require.NoError(t, ValidatePQCOnlyVerifier(nil))
-	require.NoError(t, ValidatePQCOnlyVerifier(typedNilSV))
-	require.NoError(t, ValidatePQCOnlyVerifier(v44))
-	require.ErrorContains(t, ValidatePQCOnlyVerifier(nilMLDSAPubVerifier{}), "valid ML-DSA-44 public key")
-	require.ErrorContains(t, ValidatePQCOnlyVerifier(zeroMLDSAPubVerifier{}), "valid ML-DSA-44 public key")
-	require.ErrorContains(t, ValidatePQCOnlyVerifier(vEC), "requires an ML-DSA-44 public key")
-	require.ErrorIs(t, ValidatePQCOnlyVerifier(v65), cosign.ErrUnsupportedMLDSAParameters)
-	require.ErrorIs(t, ValidatePQCOnlyVerifier(v87), cosign.ErrUnsupportedMLDSAParameters)
+	require.NoError(t, ValidatePQCOnlyVerifier(nil, false))
+	require.NoError(t, ValidatePQCOnlyVerifier(typedNilSV, false))
+	require.NoError(t, ValidatePQCOnlyVerifier(v44, false))
+	require.ErrorContains(t, ValidatePQCOnlyVerifier(nilMLDSAPubVerifier{}, false), "valid ML-DSA public key")
+	require.ErrorContains(t, ValidatePQCOnlyVerifier(zeroMLDSAPubVerifier{}, false), "valid ML-DSA public key")
+	require.ErrorContains(t, ValidatePQCOnlyVerifier(vEC, false), "requires an ML-DSA public key")
+	require.ErrorIs(t, ValidatePQCOnlyVerifier(v65, false), cosign.ErrUnsupportedMLDSAParameters)
+	require.ErrorIs(t, ValidatePQCOnlyVerifier(v87, false), cosign.ErrUnsupportedMLDSAParameters)
+	require.NoError(t, ValidatePQCOnlyVerifier(v65, true))
+	require.NoError(t, ValidatePQCOnlyVerifier(v87, true))
+	require.ErrorContains(t, ValidatePQCOnlyVerifier(vEC, true), "requires an ML-DSA public key")
 	_, err = AssembleNewBundleFromPayload(ctx, []byte("payload"), []byte("sig"), nil, nil, nil, true, v44, nil, nil)
 	require.ErrorContains(t, err, "ML-DSA public keys are not supported for v1 bundles")
 	_, err = AssembleNewBundleFromPayload(ctx, []byte("payload"), []byte("sig"), nil, nil, &x509.Certificate{PublicKey: mldsa44.Public()}, true, nil, nil, nil)
 	require.ErrorContains(t, err, "ML-DSA certificates are not supported for v1 bundles")
 
 	require.False(t, verifyOfflineWithKey("k.pub", false, nil))
-	require.False(t, verifyOfflineWithKey("k.pub", false, &cosign.CheckOpts{IgnoreTlog: true, PQCOnly: true}))
+	require.True(t, verifyOfflineWithKey("k.pub", false, &cosign.CheckOpts{IgnoreTlog: true, PQCOnly: true}))
 	require.True(t, verifyOfflineWithKey("k.pub", false, &cosign.CheckOpts{IgnoreTlog: true}))
 	require.False(t, verifyOfflineWithKey("k.pub", false, &cosign.CheckOpts{IgnoreTlog: true, TimestampThreshold: 1}))
 
@@ -231,6 +232,11 @@ func TestPQCOnlyHelpersAndHeader(t *testing.T) {
 	stderr.Reset()
 	PrintVerificationHeader(ctx, "example.com/img", &cosign.CheckOpts{PQCOnly: false}, true, true)
 	require.Contains(t, stderr.String(), "code-signing certificate or signing identity")
+
+	stderr.Reset()
+	PrintVerificationHeader(ctx, "example.com/img", &cosign.CheckOpts{PQCOnly: true, IgnoreTlog: true, SigVerifier: v65}, true, false)
+	require.Contains(t, stderr.String(), "verified against the specified public key")
+	require.NotContains(t, stderr.String(), "transparency log")
 }
 
 func TestPQCOnlyUpfrontRejectionAcrossCommands(t *testing.T) {
@@ -249,39 +255,26 @@ func TestPQCOnlyUpfrontRejectionAcrossCommands(t *testing.T) {
 	ctx := ui.WithEnv(context.Background(), &ui.Env{Stderr: &stderr})
 	idOpts := options.CertVerifyOptions{CertIdentity: "alice@example.com", CertOidcIssuer: "https://issuer.example"}
 
-	// verify (including embedded CommonVerifyOptions.ExperimentalPQCOnly)
-	require.ErrorContains(t, (&VerifyCommand{ExperimentalPQCOnly: true, IgnoreTlog: true, CertVerifyOptions: idOpts}).Exec(ctx, []string{"img"}), "--rekor-threshold=0")
-	require.ErrorContains(t, (&VerifyCommand{CommonVerifyOptions: options.CommonVerifyOptions{ExperimentalPQCOnly: true}, IgnoreTlog: true, CertVerifyOptions: idOpts}).Exec(ctx, []string{"img"}), "--rekor-threshold=0")
-	require.ErrorContains(t, (&VerifyCommand{ExperimentalPQCOnly: true, UseSignedTimestamps: true, CertVerifyOptions: idOpts}).Exec(ctx, []string{"img"}), "--timestamp-threshold")
-	require.ErrorContains(t, (&VerifyCommand{CommonVerifyOptions: options.CommonVerifyOptions{ExperimentalPQCOnly: true}, TimestampThreshold: 1, CertVerifyOptions: idOpts}).Exec(ctx, []string{"img"}), "--timestamp-threshold")
+	// verify
 	require.ErrorContains(t, (&VerifyCommand{ExperimentalPQCOnly: true, Sk: true}).Exec(ctx, []string{"img"}), "--sk")
 	stderr.Reset()
-	require.ErrorContains(t, (&VerifyCommand{ExperimentalPQCOnly: true, KeyRef: ecdsaPubPath}).Exec(ctx, []string{"img"}), "ML-DSA-44")
+	require.ErrorContains(t, (&VerifyCommand{ExperimentalPQCOnly: true, KeyRef: ecdsaPubPath}).Exec(ctx, []string{"img"}), "requires an ML-DSA public key")
 	require.Contains(t, stderr.String(), "EXPERIMENTAL")
 	require.ErrorIs(t, (&VerifyCommand{ExperimentalPQCOnly: true, KeyRef: mldsa87PubPath}).Exec(ctx, []string{"img"}), cosign.ErrUnsupportedMLDSAParameters)
 
 	// verify-attestation
-	require.ErrorContains(t, (&VerifyAttestationCommand{CommonVerifyOptions: options.CommonVerifyOptions{ExperimentalPQCOnly: true}, IgnoreTlog: true, CertVerifyOptions: idOpts}).Exec(ctx, []string{"img"}), "--rekor-threshold=0")
-	require.ErrorContains(t, (&VerifyAttestationCommand{ExperimentalPQCOnly: true, UseSignedTimestamps: true, CertVerifyOptions: idOpts}).Exec(ctx, []string{"img"}), "--timestamp-threshold")
-	require.ErrorContains(t, (&VerifyAttestationCommand{CommonVerifyOptions: options.CommonVerifyOptions{ExperimentalPQCOnly: true}, TimestampThreshold: 1, CertVerifyOptions: idOpts}).Exec(ctx, []string{"img"}), "--timestamp-threshold")
 	require.ErrorContains(t, (&VerifyAttestationCommand{ExperimentalPQCOnly: true, Sk: true}).Exec(ctx, []string{"img"}), "--sk")
-	require.ErrorContains(t, (&VerifyAttestationCommand{ExperimentalPQCOnly: true, KeyRef: ecdsaPubPath}).Exec(ctx, []string{"img"}), "ML-DSA-44")
+	require.ErrorContains(t, (&VerifyAttestationCommand{ExperimentalPQCOnly: true, KeyRef: ecdsaPubPath}).Exec(ctx, []string{"img"}), "requires an ML-DSA public key")
 	require.ErrorIs(t, (&VerifyAttestationCommand{ExperimentalPQCOnly: true, KeyRef: mldsa65PubPath}).Exec(ctx, []string{"img"}), cosign.ErrUnsupportedMLDSAParameters)
 
 	// verify-blob & verify-blob-attestation
-	require.ErrorContains(t, (&VerifyBlobCmd{PQCOnly: true, IgnoreTlog: true, CertVerifyOptions: idOpts}).Exec(ctx, "blob"), "--rekor-threshold=0")
-	require.ErrorContains(t, (&VerifyBlobCmd{PQCOnly: true, UseSignedTimestamps: true, CertVerifyOptions: idOpts}).Exec(ctx, "blob"), "--timestamp-threshold")
-	require.ErrorContains(t, (&VerifyBlobCmd{PQCOnly: true, TimestampThreshold: 1, CertVerifyOptions: idOpts}).Exec(ctx, "blob"), "--timestamp-threshold")
 	require.ErrorContains(t, (&VerifyBlobCmd{PQCOnly: true, Sk: true}).Exec(ctx, "blob"), "--sk")
-	require.ErrorContains(t, (&VerifyBlobCmd{PQCOnly: true, KeyRef: ecdsaPubPath}).Exec(ctx, "blob"), "ML-DSA-44")
+	require.ErrorContains(t, (&VerifyBlobCmd{PQCOnly: true, KeyRef: ecdsaPubPath}).Exec(ctx, "blob"), "requires an ML-DSA public key")
 	require.ErrorIs(t, (&VerifyBlobCmd{PQCOnly: true, KeyRef: mldsa65PubPath}).Exec(ctx, "blob"), cosign.ErrUnsupportedMLDSAParameters)
 	require.ErrorContains(t, (&VerifyBlobCmd{CertVerifyOptions: idOpts}).Exec(ctx, "blob"), "bundle path is required")
 
-	require.ErrorContains(t, (&VerifyBlobAttestationCommand{PQCOnly: true, IgnoreTlog: true, CertVerifyOptions: idOpts}).Exec(ctx, "blob"), "--rekor-threshold=0")
-	require.ErrorContains(t, (&VerifyBlobAttestationCommand{PQCOnly: true, UseSignedTimestamps: true, CertVerifyOptions: idOpts}).Exec(ctx, "blob"), "--timestamp-threshold")
-	require.ErrorContains(t, (&VerifyBlobAttestationCommand{PQCOnly: true, TimestampThreshold: 1, CertVerifyOptions: idOpts}).Exec(ctx, "blob"), "--timestamp-threshold")
 	require.ErrorContains(t, (&VerifyBlobAttestationCommand{PQCOnly: true, Sk: true}).Exec(ctx, "blob"), "--sk")
-	require.ErrorContains(t, (&VerifyBlobAttestationCommand{PQCOnly: true, KeyRef: ecdsaPubPath}).Exec(ctx, "blob"), "ML-DSA-44")
+	require.ErrorContains(t, (&VerifyBlobAttestationCommand{PQCOnly: true, KeyRef: ecdsaPubPath}).Exec(ctx, "blob"), "requires an ML-DSA public key")
 	require.ErrorIs(t, (&VerifyBlobAttestationCommand{PQCOnly: true, KeyRef: mldsa87PubPath}).Exec(ctx, "blob"), cosign.ErrUnsupportedMLDSAParameters)
 	require.ErrorContains(t, (&VerifyBlobAttestationCommand{CheckClaims: true, CertVerifyOptions: idOpts}).Exec(ctx, ""), "must provide path to blob or digest and digestAlg")
 	require.ErrorContains(t, (&VerifyBlobAttestationCommand{CheckClaims: false, CertVerifyOptions: idOpts}).Exec(ctx, ""), "bundle path is required")
@@ -366,11 +359,13 @@ func TestVerifyBlobAndBlobAttestationDualV1V2(t *testing.T) {
 	require.NoError(t, (&VerifyBlobCmd{BundlePath: keyPlainPath, KeyRef: mldsaPubPath, TrustedRootPath: trPath, PQCOnly: true}).Exec(ctx, artifactPath))
 	require.NoError(t, (&VerifyBlobCmd{BundlePath: v1BlobPath, CertVerifyOptions: idOpts, TrustedRootPath: v1TRPath, IgnoreSCT: true, IgnoreTlog: true}).Exec(ctx, artifactPath))
 	require.ErrorContains(t, (&VerifyBlobCmd{BundlePath: v1BlobPath, CertVerifyOptions: idOpts, TrustedRootPath: v1TRPath, IgnoreSCT: true, PQCOnly: true}).Exec(ctx, artifactPath), "--experimental-pqc-only")
-	require.ErrorContains(t, (&VerifyBlobCmd{BundlePath: keyPlainPath, KeyRef: mldsaPubPath, IgnoreTlog: true}).Exec(ctx, artifactPath), "ignoring transparency log verification is not supported")
+	require.ErrorContains(t, (&VerifyBlobCmd{BundlePath: keyPlainPath, KeyRef: mldsaPubPath, IgnoreTlog: true}).Exec(ctx, artifactPath), "remove --rekor-threshold=0 or provide --trusted-root")
+	require.NoError(t, (&VerifyBlobCmd{BundlePath: keyPlainPath, KeyRef: mldsaPubPath, TrustedRootPath: trPath, IgnoreTlog: true}).Exec(ctx, artifactPath))
+	require.NoError(t, (&VerifyBlobCmd{BundlePath: oidcPlainPath, CertVerifyOptions: idOpts, TrustedRootPath: trPath, IgnoreTlog: true, PQCOnly: true}).Exec(ctx, artifactPath))
 	require.ErrorContains(t, (&VerifyBlobCmd{BundlePath: keyPlainPath, KeyRef: mldsaPubPath, TrustedRootPath: trPath, UseSignedTimestamps: true}).Exec(ctx, artifactPath), "signed timestamps are not supported")
 	require.ErrorContains(t, (&VerifyBlobCmd{BundlePath: oidcDSSEPath, CertVerifyOptions: idOpts, TrustedRootPath: trPath, PQCOnly: true}).Exec(ctx, artifactPath), "DSSE envelope")
 	require.ErrorContains(t, (&VerifyBlobCmd{BundlePath: keyDSSEPath, KeyRef: mldsaPubPath, TrustedRootPath: trPath, PQCOnly: true}).Exec(ctx, artifactPath), "DSSE envelope")
-	require.ErrorContains(t, (&VerifyBlobCmd{BundlePath: keyPlainPath, KeyRef: ecdsaPubPath, TrustedRootPath: trPath}).Exec(ctx, artifactPath), "ML-DSA-44")
+	require.ErrorContains(t, (&VerifyBlobCmd{BundlePath: keyPlainPath, KeyRef: ecdsaPubPath, TrustedRootPath: trPath}).Exec(ctx, artifactPath), "requires an ML-DSA public key")
 	require.ErrorContains(t, (&VerifyBlobCmd{BundlePath: v1BlobPath, KeyRef: mldsaPubPath, TrustedRootPath: v1TRPath, IgnoreTlog: true}).Exec(ctx, artifactPath), "ML-DSA public keys are not supported for v1 bundles")
 	require.Error(t, (&VerifyBlobCmd{BundlePath: oidcPlainPath, CertIdentity: "wrong@example.com", CertOidcIssuer: issuer, TrustedRootPath: trPath, PQCOnly: true}).Exec(ctx, artifactPath))
 
@@ -382,7 +377,7 @@ func TestVerifyBlobAndBlobAttestationDualV1V2(t *testing.T) {
 	require.ErrorContains(t, (&VerifyBlobAttestationCommand{BundlePath: oidcDSSEPath, CertVerifyOptions: idOpts, TrustedRootPath: trPath, CheckClaims: true, PredicateType: "https://example.com/other", PQCOnly: true}).Exec(ctx, artifactPath), "invalid predicate type")
 	require.ErrorContains(t, (&VerifyBlobAttestationCommand{BundlePath: oidcPlainPath, CertVerifyOptions: idOpts, TrustedRootPath: trPath, CheckClaims: true, PredicateType: predicate, PQCOnly: true}).Exec(ctx, artifactPath), "DSSE envelope")
 	require.ErrorContains(t, (&VerifyBlobAttestationCommand{BundlePath: oidcPlainPath, CertVerifyOptions: idOpts, TrustedRootPath: trPath, CheckClaims: false, PredicateType: predicate, PQCOnly: true}).Exec(ctx, ""), "DSSE envelope")
-	require.ErrorContains(t, (&VerifyBlobAttestationCommand{BundlePath: keyDSSEPath, KeyRef: mldsaPubPath, IgnoreTlog: true, CheckClaims: true, PredicateType: predicate}).Exec(ctx, artifactPath), "ignoring transparency log verification is not supported")
+	require.ErrorContains(t, (&VerifyBlobAttestationCommand{BundlePath: keyDSSEPath, KeyRef: mldsaPubPath, IgnoreTlog: true, CheckClaims: true, PredicateType: predicate}).Exec(ctx, artifactPath), "remove --rekor-threshold=0 or provide --trusted-root")
 	require.NoError(t, (&VerifyBlobAttestationCommand{BundlePath: v1AttPath, CertVerifyOptions: idOpts, TrustedRootPath: v1TRPath, IgnoreSCT: true, IgnoreTlog: true, CheckClaims: true, PredicateType: predicate}).Exec(ctx, artifactPath))
 	require.ErrorContains(t, (&VerifyBlobAttestationCommand{BundlePath: v1AttPath, CertVerifyOptions: idOpts, TrustedRootPath: v1TRPath, IgnoreSCT: true, CheckClaims: true, PredicateType: predicate, PQCOnly: true}).Exec(ctx, artifactPath), "--experimental-pqc-only")
 

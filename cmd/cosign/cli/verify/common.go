@@ -53,23 +53,17 @@ func WarnExperimentalPQCOnly(ctx context.Context) {
 }
 
 // ValidatePQCOnlyFlags rejects CLI verification flags that are incompatible with --experimental-pqc-only.
-// ignoreTlog is true when --rekor-threshold=0, and signedTimestamps is true when
-// --timestamp-threshold is set to a positive value.
-func ValidatePQCOnlyFlags(ignoreTlog, sk, signedTimestamps bool) error {
-	if ignoreTlog {
-		return errors.New("--rekor-threshold=0 cannot be used with --experimental-pqc-only")
-	}
+func ValidatePQCOnlyFlags(sk bool) error {
 	if sk {
 		return errors.New("--sk cannot be used with --experimental-pqc-only")
-	}
-	if signedTimestamps {
-		return errors.New("--timestamp-threshold cannot be used with --experimental-pqc-only")
 	}
 	return nil
 }
 
-// ValidatePQCOnlyVerifier rejects non-ML-DSA-44 public keys when --experimental-pqc-only is enabled.
-func ValidatePQCOnlyVerifier(sv signature.Verifier) error {
+// ValidatePQCOnlyVerifier rejects keys that aren't ML-DSA when --experimental-pqc-only is enabled.
+// It also rejects ML-DSA-65 and ML-DSA-87 keys unless ignoreTlog is set, which is the case for
+// --rekor-threshold=0, because they can't be used with a transparency log.
+func ValidatePQCOnlyVerifier(sv signature.Verifier, ignoreTlog bool) error {
 	if isNilInterface(sv) {
 		return nil
 	}
@@ -79,14 +73,14 @@ func ValidatePQCOnlyVerifier(sv signature.Verifier) error {
 	}
 	mldsaPub, ok := pub.(*mldsa.PublicKey)
 	if !ok {
-		return fmt.Errorf("--experimental-pqc-only requires an ML-DSA-44 public key, got %T", pub)
+		return fmt.Errorf("--experimental-pqc-only requires an ML-DSA public key, got %T", pub)
 	}
 	params, err := cryptoutils.ValidateMLDSAPublicKey(mldsaPub)
 	if err != nil {
-		return fmt.Errorf("--experimental-pqc-only requires a valid ML-DSA-44 public key: %w", err)
+		return fmt.Errorf("--experimental-pqc-only requires a valid ML-DSA public key: %w", err)
 	}
-	if params != mldsa.MLDSA44() {
-		return fmt.Errorf("--experimental-pqc-only only supports ML-DSA-44 public keys (got %s): %w", params, cosign.ErrUnsupportedMLDSAParameters)
+	if params != mldsa.MLDSA44() && !ignoreTlog {
+		return fmt.Errorf("--experimental-pqc-only only supports ML-DSA-44 public keys unless --rekor-threshold=0 is set (got %s): %w", params, cosign.ErrUnsupportedMLDSAParameters)
 	}
 	return nil
 }
@@ -138,6 +132,7 @@ func SetTrustedMaterial(trustedRootPath string, verifyOnlyWithKey bool, co *cosi
 		return nil
 	}
 	if verifyOnlyWithKey {
+		co.PQCTrustedMaterialErr = errors.New("no trusted root is loaded for a key with --rekor-threshold=0. To verify a bundle with a transparency log proof, remove --rekor-threshold=0 or provide --trusted-root")
 		return nil
 	}
 	hasClassical, err := cosign.HasTUFRepo(cosign.ClassicalTUFRepo)
@@ -188,7 +183,7 @@ func PrintVerificationHeader(ctx context.Context, imgRef string, co *cosign.Chec
 		}
 		ui.Infof(ctx, "  - The cosign claims were validated")
 	}
-	if bundleVerified {
+	if bundleVerified && !co.IgnoreTlog {
 		ui.Infof(ctx, "  - Existence of the claims in the transparency log was verified offline")
 	} else if co.RekorClient != nil {
 		ui.Infof(ctx, "  - The claims were present in the transparency log")
@@ -332,9 +327,8 @@ func PrintVerification(ctx context.Context, verified []oci.Signature, output str
 // No trusted root is needed if verification doesn't require Rekor or
 // signed timestamps, and a key is explicitly provided instead of using
 // a Fulcio certificate either via a key or security key.
-// Transparent v2 PQC bundles always require a trusted root, so PQCOnly disables offline-key bypass.
 func verifyOfflineWithKey(keyRef string, sk bool, co *cosign.CheckOpts) bool {
-	if co == nil || co.PQCOnly {
+	if co == nil {
 		return false
 	}
 	return (keyRef != "" || sk) && co.IgnoreTlog && !co.UseSignedTimestamps && co.TimestampThreshold <= 0

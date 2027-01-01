@@ -82,8 +82,8 @@ func New() *cobra.Command {
 		PersistentPostRun: func(_ *cobra.Command, _ []string) {
 			if out != nil {
 				_ = out.Close()
+				os.Stdout = stdout
 			}
-			os.Stdout = stdout
 		},
 	}
 	ro.AddFlags(cmd)

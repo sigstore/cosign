@@ -35,6 +35,7 @@ import (
 	"testing"
 	"time"
 
+	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/secure-systems-lab/go-securesystemslib/dsse"
 	"github.com/sigstore/cosign/v4/internal/test"
 	cbundle "github.com/sigstore/cosign/v4/pkg/cosign/bundle"
@@ -44,6 +45,7 @@ import (
 	"github.com/sigstore/rekor-tiles/v2/pkg/note"
 	sgbundle "github.com/sigstore/sigstore-go/pkg/bundle"
 	"github.com/sigstore/sigstore-go/pkg/root"
+	"github.com/sigstore/sigstore-go/pkg/sign"
 	"github.com/sigstore/sigstore-go/pkg/testing/ca"
 	"github.com/sigstore/sigstore-go/pkg/verify"
 	"github.com/sigstore/sigstore/pkg/signature"
@@ -242,11 +244,14 @@ func TestVerifyV1AndV2IsolationMatrix(t *testing.T) {
 		{"v2 OIDC with key", &CheckOpts{SigVerifier: mldsa44V, PQCTrustedMaterial: tmFor(oidcLog)}, artOpt(), oidcPlain, "expected key signature", nil},
 		{"v2 key with identity", &CheckOpts{Identities: ids, PQCTrustedMaterial: tmFor(keyLog)}, artOpt(), keyPlain, "signed with a public key", nil},
 		{"v2 key tampered", &CheckOpts{SigVerifier: mldsa44V, PQCTrustedMaterial: tmFor(keyLog)}, verify.WithArtifact(bytes.NewReader([]byte("tampered"))), keyPlain, "artifact signature verification failed", nil},
-		{"v2 rejects ECDSA key", &CheckOpts{SigVerifier: ecdsaV, PQCTrustedMaterial: tmFor(keyLog)}, artOpt(), keyPlain, "requires an ML-DSA-44 public key", nil},
+		{"v2 rejects ECDSA key", &CheckOpts{SigVerifier: ecdsaV, PQCTrustedMaterial: tmFor(keyLog)}, artOpt(), keyPlain, "requires an ML-DSA public key", nil},
 		{"v2 rejects ML-DSA-65 key", &CheckOpts{SigVerifier: mldsa65V, PQCTrustedMaterial: tmFor(keyLog)}, artOpt(), keyPlain, "only supports ML-DSA-44", ErrUnsupportedMLDSAParameters},
 		{"v2 rejects ECDSA log", &CheckOpts{Identities: ids, PQCTrustedMaterial: tmFor(ecdsaLog)}, artOpt(), ecdsaLogB, "failed to verify checkpoint", nil},
 		{"v2 rejects Ed25519 log", &CheckOpts{Identities: ids, PQCTrustedMaterial: tmFor(edLog)}, artOpt(), edLogB, "ML-DSA-44", nil},
-		{"v2 rejects IgnoreTlog", &CheckOpts{IgnoreTlog: true, Identities: ids, PQCTrustedMaterial: tmFor(oidcLog)}, artOpt(), oidcPlain, "ignoring transparency log verification is not supported", nil},
+		{"v2 identity with IgnoreTlog", &CheckOpts{IgnoreTlog: true, Identities: ids, PQCTrustedMaterial: tmFor(oidcLog)}, artOpt(), oidcPlain, "", nil},
+		{"v2 key with IgnoreTlog", &CheckOpts{IgnoreTlog: true, SigVerifier: mldsa44V, PQCTrustedMaterial: tmFor(keyLog)}, artOpt(), keyPlain, "", nil},
+		{"v2 verifies the log proof with IgnoreTlog", &CheckOpts{IgnoreTlog: true, SigVerifier: mldsa44V, PQCTrustedMaterial: tmFor(oidcLog)}, artOpt(), keyPlain, "failed to verify checkpoint", nil},
+		{"v2 log proof with IgnoreTlog rejects nil TM", &CheckOpts{IgnoreTlog: true, SigVerifier: mldsa44V}, artOpt(), keyPlain, "a PQC trusted root is required", nil},
 		{"v2 rejects UseSignedTimestamps", &CheckOpts{UseSignedTimestamps: true, Identities: ids, PQCTrustedMaterial: tmFor(oidcLog)}, artOpt(), oidcPlain, "signed timestamps are not supported", nil},
 		{"v2 rejects TimestampThreshold", &CheckOpts{TimestampThreshold: 1, Identities: ids, PQCTrustedMaterial: tmFor(oidcLog)}, artOpt(), oidcPlain, "signed timestamps are not supported", nil},
 		{"v2 rejects RekorThreshold above 1", &CheckOpts{RekorThreshold: 2, Identities: ids, PQCTrustedMaterial: tmFor(oidcLog)}, artOpt(), oidcPlain, "threshold greater than 1 is not supported", nil},
@@ -261,7 +266,7 @@ func TestVerifyV1AndV2IsolationMatrix(t *testing.T) {
 		{"v2 reports PQC trusted root load error instead of falling back", &CheckOpts{Identities: ids, TrustedMaterial: tmFor(oidcLog), PQCTrustedMaterialErr: errPQCLoad}, artOpt(), oidcPlain, "a PQC trusted root is required", errPQCLoad},
 		{"v2 rejects key+identities", &CheckOpts{SigVerifier: mldsa44V, Identities: ids, PQCTrustedMaterial: tmFor(keyLog)}, artOpt(), keyPlain, "cannot specify both", nil},
 		{"v2 rejects empty policy", &CheckOpts{PQCTrustedMaterial: tmFor(oidcLog)}, artOpt(), oidcPlain, "either a public key verifier or an expected identity is required", nil},
-		{"v2 rejects PublicKey", &CheckOpts{SigVerifier: mldsa44V, PQCTrustedMaterial: tmFor(keyLog)}, artOpt(), rawKeyV2, "v2 raw public-key (non-transparent) bundles are not yet supported", nil},
+		{"v2 rejects unlogged key bundle", &CheckOpts{SigVerifier: mldsa44V, PQCTrustedMaterial: tmFor(keyLog)}, artOpt(), rawKeyV2, "does not contain a transparency log proof", nil},
 		{"v2 rejects Certificate", &CheckOpts{Identities: ids, PQCTrustedMaterial: tmFor(oidcLog)}, artOpt(), certV2, "v2 certificate-based (non-transparent) bundles are not yet supported", nil},
 		{"v2 rejects nil CheckOpts", nil, artOpt(), oidcPlain, "check options must not be nil", nil},
 		{"v2 rejects typed-nil bundle", &CheckOpts{Identities: ids, PQCTrustedMaterial: tmFor(oidcLog)}, artOpt(), typedNilB, "bundle must not be nil", nil},
@@ -278,6 +283,91 @@ func TestVerifyV1AndV2IsolationMatrix(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.True(t, res != nil && res.Verified)
+		})
+	}
+}
+
+func TestVerifyBundleV2_ManagedKeyWithoutLog(t *testing.T) {
+	artifact := []byte("artifact")
+	digest := sha256.Sum256(artifact)
+	hash := &v1.Hash{Algorithm: "sha256", Hex: hex.EncodeToString(digest[:])}
+	stmt := fmt.Appendf(nil, `{"_type":"https://in-toto.io/Statement/v1","subject":[{"name":"img","digest":{"sha256":%q}}],"predicateType":"https://example.com/pqc","predicate":{}}`, hash.Hex)
+
+	tsa1, tsa2 := test.StartMLDSATimestampAuthority(t), test.StartMLDSATimestampAuthority(t)
+	trustedRoot := func(tsas ...root.TimestampingAuthority) *root.TrustedRoot {
+		return mustVal(root.NewTrustedRoot(root.TrustedRootMediaType01, nil, nil, tsas, nil))
+	}
+	trustBoth, trustFirst := trustedRoot(tsa1, tsa2), trustedRoot(tsa1)
+	signKey := func(t *testing.T, keypair sign.Keypair, content sign.Content, tsaURLs ...string) *sgbundle.BundleV2 {
+		t.Helper()
+		bundleBytes, err := cbundle.SignKeyData(t.Context(), content, keypair, test.NewUnloggedSigningConfig(t, tsaURLs...), nil, cbundle.SignOptions{})
+		require.NoError(t, err)
+		b := &sgbundle.BundleV2{}
+		require.NoError(t, b.UnmarshalJSON(bundleBytes))
+		return b
+	}
+	blob := func() sign.Content { return &sign.PlainData{DataReader: bytes.NewReader(artifact)} }
+	attestation := func() sign.Content {
+		return &sign.DSSEData{Data: stmt, PayloadType: "application/vnd.in-toto+json"}
+	}
+
+	for _, params := range []mldsa.Parameters{mldsa.MLDSA44(), mldsa.MLDSA65(), mldsa.MLDSA87()} {
+		t.Run(params.String(), func(t *testing.T) {
+			keypair := mustVal(sign.NewMLDSAKeypair(sign.WithMLDSAParameters(params)))
+			co := &CheckOpts{PQCOnly: true, IgnoreTlog: true, SigVerifier: mustVal(signature.LoadDefaultVerifier(keypair.GetPublicKey()))}
+
+			res, err := VerifyBundleV2(t.Context(), co, verify.WithArtifact(bytes.NewReader(artifact)), signKey(t, keypair, blob()))
+			require.NoError(t, err)
+			require.True(t, res.Verified)
+			require.Empty(t, res.Timestamps)
+
+			attestations, verified, err := verifyImageAttestationsSigstoreBundles(t.Context(), []*cbundle.LoadedBundle{{V2: signKey(t, keypair, attestation())}}, hash, co)
+			require.NoError(t, err)
+			require.True(t, verified)
+			require.Len(t, attestations, 1)
+		})
+	}
+
+	keypair := mustVal(sign.NewMLDSAKeypair())
+	verifier := mustVal(signature.LoadDefaultVerifier(keypair.GetPublicKey()))
+	otherKey := mustVal(signature.LoadDefaultVerifier(mustVal(sign.NewMLDSAKeypair()).GetPublicKey()))
+	ecdsaKey := mustVal(signature.LoadDefaultVerifier(mustVal(ecdsa.GenerateKey(elliptic.P256(), rand.Reader)).Public()))
+	noTimestamp := signKey(t, keypair, blob())
+	timestamped := signKey(t, keypair, blob(), tsa1.URI, tsa2.URI)
+	errLoad := errors.New("PQC TUF repository unavailable")
+
+	for _, tc := range []struct {
+		name           string
+		co             CheckOpts
+		artifact       []byte
+		bundle         *sgbundle.BundleV2
+		wantTimestamps int
+		wantErr        string
+	}{
+		{"one timestamp", CheckOpts{IgnoreTlog: true, SigVerifier: verifier, TimestampThreshold: 1, PQCTrustedMaterial: trustFirst}, artifact, timestamped, 1, ""},
+		{"two timestamps", CheckOpts{IgnoreTlog: true, SigVerifier: verifier, TimestampThreshold: 2, PQCTrustedMaterial: trustBoth}, artifact, timestamped, 2, ""},
+		{"timestamps not checked by default", CheckOpts{IgnoreTlog: true, SigVerifier: verifier}, artifact, timestamped, 0, ""},
+		{"timestamp threshold not met", CheckOpts{IgnoreTlog: true, SigVerifier: verifier, TimestampThreshold: 2, PQCTrustedMaterial: trustFirst}, artifact, timestamped, 0, "threshold not met"},
+		{"no timestamp", CheckOpts{IgnoreTlog: true, SigVerifier: verifier, UseSignedTimestamps: true, PQCTrustedMaterial: trustFirst}, artifact, noTimestamp, 0, "threshold not met"},
+		{"timestamp without trusted root", CheckOpts{IgnoreTlog: true, SigVerifier: verifier, TimestampThreshold: 1, TrustedMaterial: trustFirst}, artifact, timestamped, 0, "a PQC trusted root is required"},
+		{"timestamp with trusted root load error", CheckOpts{IgnoreTlog: true, SigVerifier: verifier, TimestampThreshold: 1, PQCTrustedMaterialErr: errLoad}, artifact, timestamped, 0, errLoad.Error()},
+		{"log required", CheckOpts{SigVerifier: verifier, PQCTrustedMaterial: trustFirst}, artifact, noTimestamp, 0, "--rekor-threshold=0"},
+		{"log required with timestamps", CheckOpts{SigVerifier: verifier, TimestampThreshold: 1, PQCTrustedMaterial: trustFirst}, artifact, timestamped, 0, "--rekor-threshold=0"},
+		{"wrong key", CheckOpts{IgnoreTlog: true, SigVerifier: otherKey}, artifact, noTimestamp, 0, "no matching trusted public key"},
+		{"ECDSA key", CheckOpts{IgnoreTlog: true, SigVerifier: ecdsaKey}, artifact, noTimestamp, 0, "requires an ML-DSA public key"},
+		{"wrong artifact", CheckOpts{IgnoreTlog: true, SigVerifier: verifier}, []byte("other"), noTimestamp, 0, "no matching trusted public key"},
+		{"identity", CheckOpts{IgnoreTlog: true, Identities: []Identity{{Issuer: "https://issuer.example.com", Subject: "a@example.com"}}, PQCTrustedMaterial: trustFirst}, artifact, noTimestamp, 0, "signed with a public key"},
+		{"key and identity", CheckOpts{IgnoreTlog: true, SigVerifier: verifier, Identities: []Identity{{Issuer: "https://issuer.example.com", Subject: "a@example.com"}}}, artifact, noTimestamp, 0, "cannot specify both"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res, err := VerifyBundleV2(t.Context(), &tc.co, verify.WithArtifact(bytes.NewReader(tc.artifact)), tc.bundle)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.True(t, res.Verified)
+			require.Len(t, res.Timestamps, tc.wantTimestamps)
 		})
 	}
 }

@@ -137,7 +137,9 @@ func VerifyNewBundle(_ context.Context, co *CheckOpts, artifactPolicyOption veri
 	return verifier.Verify(bundle, verify.NewPolicy(artifactPolicyOption, policyOptions...))
 }
 
-// VerifyBundleV2 verifies a Sigstore v2 bundle using the identity transparency verifier.
+// VerifyBundleV2 verifies a Sigstore v2 bundle. A bundle without a transparency log
+// proof is rejected unless co.IgnoreTlog is set. A proof is always verified, even if
+// co.IgnoreTlog is set.
 func VerifyBundleV2(_ context.Context, co *CheckOpts, artifactPolicyOption verify.ArtifactPolicyOption, bundle verify.VerifiableEntity) (*verify.IdentityVerificationResult, error) {
 	if co == nil {
 		return nil, errors.New("check options must not be nil")
@@ -148,19 +150,29 @@ func VerifyBundleV2(_ context.Context, co *CheckOpts, artifactPolicyOption verif
 	if artifactPolicyOption == nil {
 		return nil, errors.New("artifact policy option must not be nil")
 	}
-	if !bundle.HasTransparencyLogProof() {
-		switch {
-		case bundle.HasCertificate():
-			return nil, errors.New("v2 certificate-based (non-transparent) bundles are not yet supported")
-		case bundle.HasPublicKey():
-			return nil, errors.New("v2 raw public-key (non-transparent) bundles are not yet supported")
-		default:
-			return nil, errors.New("v2 bundle does not contain a transparency log proof")
-		}
+	hasKey := !isNilInterface(co.SigVerifier)
+	if hasKey && len(co.Identities) > 0 {
+		return nil, errors.New("cannot specify both a public key verifier and certificate identities for v2 bundle verification")
 	}
-	if co.IgnoreTlog {
-		return nil, errors.New("ignoring transparency log verification is not supported for v2 transparent bundles")
+	if !hasKey && len(co.Identities) == 0 {
+		return nil, errors.New("either a public key verifier or an expected identity is required for v2 bundle verification")
 	}
+
+	switch {
+	case bundle.HasTransparencyLogProof():
+		return co.verifyLoggedBundleV2(artifactPolicyOption, bundle)
+	case bundle.HasCertificate():
+		return nil, errors.New("v2 certificate-based (non-transparent) bundles are not yet supported")
+	case !co.IgnoreTlog:
+		return nil, errors.New("v2 bundle does not contain a transparency log proof, which is required unless --rekor-threshold=0 is set")
+	default:
+		return co.verifyKeyBundleV2(artifactPolicyOption, bundle)
+	}
+}
+
+// verifyLoggedBundleV2 verifies a bundle with a transparency log proof, for either
+// the identity or the managed key that signed it.
+func (co *CheckOpts) verifyLoggedBundleV2(artifactPolicyOption verify.ArtifactPolicyOption, bundle verify.VerifiableEntity) (*verify.IdentityVerificationResult, error) {
 	if co.useSignedTimestamps() {
 		return nil, errors.New("signed timestamps are not supported for v2 transparent bundles")
 	}
@@ -172,49 +184,83 @@ func VerifyBundleV2(_ context.Context, co *CheckOpts, artifactPolicyOption verif
 		return nil, err
 	}
 
-	hasKey := !isNilInterface(co.SigVerifier)
-	if hasKey && len(co.Identities) > 0 {
-		return nil, errors.New("cannot specify both a public key verifier and certificate identities for v2 bundle verification")
-	}
-	if !hasKey && len(co.Identities) == 0 {
-		return nil, errors.New("either a public key verifier or an expected identity is required for v2 bundle verification")
-	}
-
 	vTrustedMaterial := &verifyTrustedMaterial{TrustedMaterial: trustedMaterial}
-	policyOptions := make([]verify.PolicyOption, 0, 1)
-
-	if hasKey {
-		pub, err := co.SigVerifier.PublicKey(co.PKOpts...)
+	var signerPolicy verify.PolicyOption
+	if !isNilInterface(co.SigVerifier) {
+		params, err := co.mldsaKeyParameters()
 		if err != nil {
-			return nil, fmt.Errorf("getting public key from verifier: %w", err)
-		}
-		mldsaPub, ok := pub.(*mldsa.PublicKey)
-		if !ok {
-			return nil, fmt.Errorf("v2 transparent bundle verification requires an ML-DSA-44 public key, got %T", pub)
-		}
-		params, err := cryptoutils.ValidateMLDSAPublicKey(mldsaPub)
-		if err != nil {
-			return nil, fmt.Errorf("invalid ML-DSA public key: %w", err)
+			return nil, err
 		}
 		if params != mldsa.MLDSA44() {
 			return nil, fmt.Errorf("v2 transparent bundle verification only supports ML-DSA-44 public keys (got %s): %w", params, ErrUnsupportedMLDSAParameters)
 		}
-		newExpiringKey := root.NewExpiringKey(co.SigVerifier, time.Time{}, time.Time{})
-		vTrustedMaterial.keyTrustedMaterial = root.NewTrustedPublicKeyVerifiers(newExpiringKey)
-		policyOptions = append(policyOptions, verify.WithKey())
+		vTrustedMaterial.keyTrustedMaterial = co.keyTrustedMaterial()
+		signerPolicy = verify.WithKey()
 	} else {
-		certIDPolicy, err := co.buildCertificateIdentityPolicy()
+		signerPolicy, err = co.buildCertificateIdentityPolicy()
 		if err != nil {
 			return nil, err
 		}
-		policyOptions = append(policyOptions, certIDPolicy)
 	}
 
 	verifier, err := verify.NewIdentityVerifier(vTrustedMaterial)
 	if err != nil {
 		return nil, err
 	}
-	return verifier.Verify(bundle, verify.NewPolicy(artifactPolicyOption, policyOptions...))
+	return verifier.Verify(bundle, verify.NewPolicy(artifactPolicyOption, signerPolicy))
+}
+
+// verifyKeyBundleV2 verifies a bundle signed with a managed key and no transparency
+// log. It only verifies signed timestamps, which need a trusted root, if the caller
+// requires them.
+func (co *CheckOpts) verifyKeyBundleV2(artifactPolicyOption verify.ArtifactPolicyOption, bundle verify.VerifiableEntity) (*verify.IdentityVerificationResult, error) {
+	if isNilInterface(co.SigVerifier) {
+		return nil, errors.New("v2 bundle was signed with a public key, which is required to verify it")
+	}
+	if _, err := co.mldsaKeyParameters(); err != nil {
+		return nil, err
+	}
+
+	trustedMaterial := co.keyTrustedMaterial()
+	option := verify.WithKeyNoObserverTimestamps()
+	if co.useSignedTimestamps() {
+		timestampMaterial, err := co.v2TrustedMaterial()
+		if err != nil {
+			return nil, err
+		}
+		trustedMaterial = &verifyTrustedMaterial{TrustedMaterial: timestampMaterial, keyTrustedMaterial: trustedMaterial}
+		option = verify.WithKeySignedTimestamps(co.timestampThreshold())
+	}
+
+	verifier, err := verify.NewKeyVerifier(trustedMaterial, option)
+	if err != nil {
+		return nil, err
+	}
+	return verifier.Verify(bundle, verify.NewPolicy(artifactPolicyOption, verify.WithKey()))
+}
+
+// mldsaKeyParameters checks that the verifier has a valid ML-DSA key and returns its
+// parameter set.
+func (co *CheckOpts) mldsaKeyParameters() (mldsa.Parameters, error) {
+	pub, err := co.SigVerifier.PublicKey(co.PKOpts...)
+	if err != nil {
+		return mldsa.Parameters{}, fmt.Errorf("getting public key from verifier: %w", err)
+	}
+	mldsaPub, ok := pub.(*mldsa.PublicKey)
+	if !ok {
+		return mldsa.Parameters{}, fmt.Errorf("v2 bundle verification requires an ML-DSA public key, got %T", pub)
+	}
+	params, err := cryptoutils.ValidateMLDSAPublicKey(mldsaPub)
+	if err != nil {
+		return mldsa.Parameters{}, fmt.Errorf("invalid ML-DSA public key: %w", err)
+	}
+	return params, nil
+}
+
+// keyTrustedMaterial returns trusted material with only the verifier's key, which has
+// no validity period.
+func (co *CheckOpts) keyTrustedMaterial() root.TrustedMaterial {
+	return root.NewTrustedPublicKeyVerifiers(root.NewExpiringKey(co.SigVerifier, time.Time{}, time.Time{}))
 }
 
 // rekorV2Bundle checks if a bundle contains only Rekor v2 entries, and if so, mandates that

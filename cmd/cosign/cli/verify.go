@@ -124,7 +124,7 @@ against the transparency log.`,
 			ctx, cancel := context.WithTimeout(cmd.Context(), ro.Timeout)
 			defer cancel()
 
-			if o.CommonVerifyOptions.RekorThreshold == 0 && !o.CommonVerifyOptions.ExperimentalPQCOnly {
+			if o.CommonVerifyOptions.RekorThreshold == 0 {
 				ui.Warnf(ctx, ignoreTLogMessage, "signature")
 			}
 
@@ -222,7 +222,7 @@ against the transparency log.`,
 			ctx, cancel := context.WithTimeout(cmd.Context(), ro.Timeout)
 			defer cancel()
 
-			if o.CommonVerifyOptions.RekorThreshold == 0 && !o.CommonVerifyOptions.ExperimentalPQCOnly {
+			if o.CommonVerifyOptions.RekorThreshold == 0 {
 				ui.Warnf(ctx, ignoreTLogMessage, "attestation")
 			}
 
@@ -311,7 +311,7 @@ The blob may be specified as a path to a file or - for stdin.`,
 			ctx, cancel := context.WithTimeout(cmd.Context(), ro.Timeout)
 			defer cancel()
 
-			if o.CommonVerifyOptions.RekorThreshold == 0 && !o.CommonVerifyOptions.ExperimentalPQCOnly {
+			if o.CommonVerifyOptions.RekorThreshold == 0 {
 				ui.Warnf(ctx, ignoreTLogMessage, "blob")
 			}
 
@@ -404,7 +404,7 @@ The blob may be specified as a path to a file.`,
 			ctx, cancel := context.WithTimeout(cmd.Context(), ro.Timeout)
 			defer cancel()
 
-			if o.CommonVerifyOptions.RekorThreshold == 0 && !o.CommonVerifyOptions.ExperimentalPQCOnly {
+			if o.CommonVerifyOptions.RekorThreshold == 0 {
 				ui.Warnf(ctx, ignoreTLogMessage, "blob attestation")
 			}
 

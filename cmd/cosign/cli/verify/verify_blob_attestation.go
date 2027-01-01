@@ -79,7 +79,7 @@ func (c *VerifyBlobAttestationCommand) Exec(ctx context.Context, artifactPath st
 	}
 
 	if c.PQCOnly {
-		if err := ValidatePQCOnlyFlags(c.IgnoreTlog, c.Sk, c.UseSignedTimestamps || c.TimestampThreshold > 0); err != nil {
+		if err := ValidatePQCOnlyFlags(c.Sk); err != nil {
 			return err
 		}
 		WarnExperimentalPQCOnly(ctx)
@@ -120,7 +120,7 @@ func (c *VerifyBlobAttestationCommand) Exec(ctx context.Context, artifactPath st
 	defer closeSV()
 
 	if c.PQCOnly {
-		if err := ValidatePQCOnlyVerifier(co.SigVerifier); err != nil {
+		if err := ValidatePQCOnlyVerifier(co.SigVerifier, co.IgnoreTlog); err != nil {
 			return err
 		}
 	}

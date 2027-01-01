@@ -65,7 +65,7 @@ func (c *VerifyBlobCmd) Exec(ctx context.Context, blobRef string) error {
 	}
 
 	if c.PQCOnly {
-		if err := ValidatePQCOnlyFlags(c.IgnoreTlog, c.Sk, c.UseSignedTimestamps || c.TimestampThreshold > 0); err != nil {
+		if err := ValidatePQCOnlyFlags(c.Sk); err != nil {
 			return err
 		}
 		WarnExperimentalPQCOnly(ctx)
@@ -107,7 +107,7 @@ func (c *VerifyBlobCmd) Exec(ctx context.Context, blobRef string) error {
 	defer closeSV()
 
 	if c.PQCOnly {
-		if err := ValidatePQCOnlyVerifier(co.SigVerifier); err != nil {
+		if err := ValidatePQCOnlyVerifier(co.SigVerifier, co.IgnoreTlog); err != nil {
 			return err
 		}
 	}

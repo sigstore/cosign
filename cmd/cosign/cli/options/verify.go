@@ -47,7 +47,8 @@ type CommonVerifyOptions struct {
 func (o *CommonVerifyOptions) AddFlags(cmd *cobra.Command) {
 	cmd.Flags().IntVar(&o.RekorThreshold, "rekor-threshold", 1,
 		"minimum number of verified transparency log entries. Set to 0 to skip transparency log verification, to be used when an artifact signature "+
-			"has not been uploaded to the transparency log. Artifacts cannot be publicly verified when not included in a log")
+			"has not been uploaded to the transparency log. Artifacts cannot be publicly verified when not included in a log. "+
+			"If a v2 bundle has a log proof, the proof is verified even when set to 0")
 
 	cmd.Flags().IntVar(&o.TimestampThreshold, "timestamp-threshold", 1,
 		"minimum number of verified RFC3161 signed timestamps. When not set explicitly, signed timestamps are required only for bundles with "+

@@ -80,11 +80,7 @@ func (c *VerifyAttestationCommand) Exec(ctx context.Context, images []string) (e
 	}
 
 	if c.ExperimentalPQCOnly {
-		if err := ValidatePQCOnlyFlags(
-			c.IgnoreTlog,
-			c.Sk,
-			c.UseSignedTimestamps || c.TimestampThreshold > 0,
-		); err != nil {
+		if err := ValidatePQCOnlyFlags(c.Sk); err != nil {
 			return err
 		}
 		WarnExperimentalPQCOnly(ctx)
@@ -141,7 +137,7 @@ func (c *VerifyAttestationCommand) Exec(ctx context.Context, images []string) (e
 	defer closeSV()
 
 	if c.ExperimentalPQCOnly {
-		if err := ValidatePQCOnlyVerifier(co.SigVerifier); err != nil {
+		if err := ValidatePQCOnlyVerifier(co.SigVerifier, co.IgnoreTlog); err != nil {
 			return err
 		}
 	}

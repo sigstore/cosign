@@ -499,6 +499,7 @@ func SignPQCBundle(ctx context.Context, ko options.KeyOpts, content sign.Content
 		return nil, err
 	}
 	defer keypair.Close()
+	ui.Infof(ctx, "Signing without a transparency log. Use --rekor-threshold=0 to verify this signature.")
 	tsaClientTransport, err := newTSAClientTransport(ko)
 	if err != nil {
 		return nil, err
