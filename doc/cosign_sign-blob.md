@@ -39,6 +39,7 @@ cosign sign-blob [flags]
       --bundle string                                 write everything required to verify the blob to a FILE
       --certificate string                            path to the X.509 certificate for signing attestation
       --certificate-chain string                      path to a list of CA X.509 certificates in PEM format which will be needed when building the certificate chain for the signed attestation. Must start with the parent intermediate CA certificate of the signing certificate and end with the root certificate.
+      --experimental-pqc[=true|false]                 EXPERIMENTAL: sign using post-quantum cryptography (ML-DSA) and produce a Bundle v2. The signature is logged if the signing config lists a transparency log, which must be Rekor v3. Otherwise, it's signed with --key, or a certificate from Fulcio if there is no key. WARNING: PQC signing and Bundle v2 are experimental and subject to breaking changes; do not use for production workloads
       --fulcio-auth-flow string                       fulcio interactive oauth2 flow to use for certificate from fulcio. Defaults to determining the flow based on the runtime environment. (options) normal|device|token|client_credentials
   -h, --help[=true|false]                             help for sign-blob
       --identity-token string                         identity token to use for certificate from fulcio. the token or a path to a file containing the token is accepted.
@@ -49,7 +50,7 @@ cosign sign-blob [flags]
       --oidc-disable-ambient-providers[=true|false]   Disable ambient OIDC providers. When true, ambient credentials will not be read
       --oidc-provider string                          Specify the provider to get the OIDC token from (Optional). If unset, all options will be tried. Options include: [spiffe, google, github-actions, filesystem, buildkite-agent]
       --oidc-redirect-url string                      OIDC redirect URL (Optional). The default oidc-redirect-url is 'http://localhost:0/auth/callback'.
-      --signing-algorithm string                      signing algorithm to use for signing/hashing (allowed ecdsa-sha2-256-nistp256, ecdsa-sha2-384-nistp384, ecdsa-sha2-512-nistp521, rsa-sign-pkcs1-2048-sha256, rsa-sign-pkcs1-3072-sha256, rsa-sign-pkcs1-4096-sha256) (default "ecdsa-sha2-256-nistp256")
+      --signing-algorithm string                      signing algorithm to use for signing/hashing (allowed ecdsa-sha2-256-nistp256, ecdsa-sha2-384-nistp384, ecdsa-sha2-512-nistp521, rsa-sign-pkcs1-2048-sha256, rsa-sign-pkcs1-3072-sha256, rsa-sign-pkcs1-4096-sha256). With --experimental-pqc and a certificate from Fulcio, allowed mldsa-44, mldsa-65, mldsa-87 (default mldsa-44) (default "ecdsa-sha2-256-nistp256")
       --signing-config string                         path to a signing config file
       --sk[=true|false]                               whether to use a hardware security key
       --slot string                                   security key slot to use for generated key (default: signature) (authentication|signature|card-authentication|key-management)

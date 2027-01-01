@@ -191,6 +191,10 @@ $ cosign verify-blob artifact \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
 ```
 
+### Post-quantum signatures
+
+Cosign has experimental support for signing with ML-DSA. See [Post-quantum signatures](./PQC.md).
+
 ### Troubleshooting
 
 If you encounter issues with Cosign, first make sure you are using a recent release: The Cosign project actively supports the most recent release as well as the last release in the v2 series.

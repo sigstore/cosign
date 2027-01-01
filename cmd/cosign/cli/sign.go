@@ -114,6 +114,10 @@ race conditions or (worse) malicious tampering.
 				TSAClientKey:                   o.TSAClientKey,
 				TSAServerName:                  o.TSAServerName,
 				IssueCertificateForExistingKey: o.IssueCertificate,
+				ExperimentalPQC:                o.ExperimentalPQC,
+			}
+			if err := signcommon.ValidatePQCFlags(ko, o.Cert, o.CertChain); err != nil {
+				return err
 			}
 			if err := signcommon.LoadSigningConfigAndTrustedMaterial(cmd.Context(), &ko, o.NoSigningConfig, o.SigningConfigPath, o.TrustedRootPath); err != nil {
 				return err

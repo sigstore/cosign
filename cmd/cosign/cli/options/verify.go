@@ -26,6 +26,10 @@ import (
 	"github.com/sigstore/cosign/v4/internal/pkg/cosign"
 )
 
+// ExperimentalPQCOnlyFlagUsage describes the --experimental-pqc-only CLI flag.
+const ExperimentalPQCOnlyFlagUsage = "EXPERIMENTAL: accept only Sigstore v2 bundles signed with post-quantum (ML-DSA) algorithms and reject v1 bundles. " +
+	"WARNING: experimental feature subject to breaking changes without notice."
+
 type CommonVerifyOptions struct {
 	MaxWorkers            int
 	TrustedRootPath       string
@@ -36,19 +40,22 @@ type CommonVerifyOptions struct {
 	// TimestampThreshold is the minimum number of verified RFC3161 signed
 	// timestamps. After ResolveThresholds, it is 0 unless
 	// --timestamp-threshold was set explicitly.
-	TimestampThreshold int
+	TimestampThreshold  int
+	ExperimentalPQCOnly bool
 }
 
 func (o *CommonVerifyOptions) AddFlags(cmd *cobra.Command) {
 	cmd.Flags().IntVar(&o.RekorThreshold, "rekor-threshold", 1,
 		"minimum number of verified transparency log entries. Set to 0 to skip transparency log verification, to be used when an artifact signature "+
-			"has not been uploaded to the transparency log. Artifacts cannot be publicly verified when not included in a log")
+			"has not been uploaded to the transparency log. Artifacts cannot be publicly verified when not included in a log. "+
+			"If a v2 bundle has a log proof, the proof is verified even when set to 0")
 
 	cmd.Flags().IntVar(&o.TimestampThreshold, "timestamp-threshold", 1,
 		"minimum number of verified RFC3161 signed timestamps. When not set explicitly, signed timestamps are required only for bundles with "+
 			"Rekor v2 entries and no Rekor v1 entries. Set to 0 to not require signed timestamps, except for certificate-signed bundles with only "+
 			"Rekor v2 entries, which still require one unless --rekor-threshold=0 because they have no other trusted time. With both thresholds "+
-			"set to 0, certificates are checked against the current time")
+			"set to 0, certificates are checked against the current time. v2 bundles signed with a certificate and no transparency log always "+
+			"require at least one")
 
 	cmd.Flags().IntVar(&o.MaxWorkers, "max-workers", cosign.DefaultMaxWorkers,
 		"the amount of maximum workers for parallel executions")
@@ -60,6 +67,9 @@ func (o *CommonVerifyOptions) AddFlags(cmd *cobra.Command) {
 
 	cmd.Flags().BoolVar(&o.AllowCertificateChain, "allow-certificate-chain", false,
 		"allow X.509 certificate chains in bundle verification material for v0.3+ bundles")
+
+	cmd.Flags().BoolVar(&o.ExperimentalPQCOnly, "experimental-pqc-only", false,
+		ExperimentalPQCOnlyFlagUsage)
 }
 
 var verifyOutputTypes = []string{"json", "text"} // First one is the default

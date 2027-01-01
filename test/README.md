@@ -40,6 +40,10 @@ To run these kinds of tests tests locally, you'll have to [setup
 scaffolding](https://github.com/sigstore/scaffolding/blob/main/getting-started.md)
 and do the other setup steps manually.
 
+The post-quantum tests in `e2e_pqc_test.go` are an exception. Scaffolding doesn't
+run services that sign with ML-DSA, so `e2e_test_pqc.sh` starts them and then
+runs the tests.
+
 Dos
 ---
 

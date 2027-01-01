@@ -16,6 +16,10 @@
 package options
 
 import (
+	"fmt"
+	"strings"
+
+	"github.com/sigstore/cosign/v4/pkg/cosign"
 	"github.com/spf13/cobra"
 )
 
@@ -24,6 +28,7 @@ type GenerateKeyPairOptions struct {
 	// KMS Key Management Service
 	KMS             string
 	OutputKeyPrefix string
+	Algorithm       string
 }
 
 var _ Interface = (*GenerateKeyPairOptions)(nil)
@@ -34,4 +39,8 @@ func (o *GenerateKeyPairOptions) AddFlags(cmd *cobra.Command) {
 		"create key pair in KMS service to use for signing")
 	cmd.Flags().StringVar(&o.OutputKeyPrefix, "output-key-prefix", "cosign",
 		"name used for generated .pub and .key files (defaults to `cosign`)")
+	cmd.Flags().StringVar(&o.Algorithm, "algorithm", "",
+		fmt.Sprintf("key algorithm to generate (defaults to ecdsa-sha2-256-nistp256). Supported algorithms: %s. "+
+			"Note: the mldsa algorithms are EXPERIMENTAL and can only be used with --experimental-pqc. mldsa-65 and mldsa-87 can't be used with a transparency log",
+			strings.Join(cosign.GetSupportedKeyPairAlgorithms(), ", ")))
 }

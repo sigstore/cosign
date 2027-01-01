@@ -15,9 +15,12 @@ package verify
 
 import (
 	"context"
+	"crypto/mldsa"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"reflect"
 
 	"github.com/sigstore/cosign/v4/internal/ui"
 	"github.com/sigstore/cosign/v4/pkg/cosign"
@@ -30,6 +33,57 @@ import (
 	"github.com/sigstore/sigstore/pkg/signature"
 	"github.com/sigstore/sigstore/pkg/signature/payload"
 )
+
+func isNilInterface(v any) bool {
+	if v == nil {
+		return true
+	}
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Pointer, reflect.Interface, reflect.Slice, reflect.Map, reflect.Func, reflect.Chan:
+		return rv.IsNil()
+	default:
+		return false
+	}
+}
+
+// WarnExperimentalPQCOnly emits a warning banner when --experimental-pqc-only is enabled.
+func WarnExperimentalPQCOnly(ctx context.Context) {
+	ui.Warnf(ctx, "EXPERIMENTAL: --experimental-pqc-only is enabled. Only Sigstore v2 post-quantum (ML-DSA) bundles will be accepted. This feature is experimental and subject to breaking changes.")
+}
+
+// ValidatePQCOnlyFlags rejects CLI verification flags that are incompatible with --experimental-pqc-only.
+func ValidatePQCOnlyFlags(sk bool) error {
+	if sk {
+		return errors.New("--sk cannot be used with --experimental-pqc-only")
+	}
+	return nil
+}
+
+// ValidatePQCOnlyVerifier rejects keys that aren't ML-DSA when --experimental-pqc-only is enabled.
+// It also rejects ML-DSA-65 and ML-DSA-87 keys unless ignoreTlog is set, which is the case for
+// --rekor-threshold=0, because they can't be used with a transparency log.
+func ValidatePQCOnlyVerifier(sv signature.Verifier, ignoreTlog bool) error {
+	if isNilInterface(sv) {
+		return nil
+	}
+	pub, err := sv.PublicKey()
+	if err != nil {
+		return fmt.Errorf("getting public key from verifier: %w", err)
+	}
+	mldsaPub, ok := pub.(*mldsa.PublicKey)
+	if !ok {
+		return fmt.Errorf("--experimental-pqc-only requires an ML-DSA public key, got %T", pub)
+	}
+	params, err := cryptoutils.ValidateMLDSAPublicKey(mldsaPub)
+	if err != nil {
+		return fmt.Errorf("--experimental-pqc-only requires a valid ML-DSA public key: %w", err)
+	}
+	if params != mldsa.MLDSA44() && !ignoreTlog {
+		return fmt.Errorf("--experimental-pqc-only only supports ML-DSA-44 public keys unless --rekor-threshold=0 is set (got %s): %w", params, cosign.ErrUnsupportedMLDSAParameters)
+	}
+	return nil
+}
 
 // LoadVerifierFromKey returns a signature.Verifier from the provided key flags to use for verifying an artifact.
 // In the case of certain types of keys, it returns a close function that must be called by the calling method.
@@ -63,7 +117,10 @@ func LoadVerifierFromKey(ctx context.Context, keyRef, slot string, sk bool) (sig
 	return nil, func() {}, nil
 }
 
-// SetTrustedMaterial sets TrustedMaterial on CheckOpts, either from the provided trusted root path or from TUF.
+// SetTrustedMaterial sets TrustedMaterial and PQCTrustedMaterial on CheckOpts, either from the provided trusted
+// root path or from TUF. A trusted root file is used for both v1 and v2 bundles. From TUF, TrustedMaterial is
+// loaded from the classical repository and PQCTrustedMaterial from the PQC repository, for each repository that
+// is configured. If no PQC repository is configured, v2 bundles fail verification.
 func SetTrustedMaterial(trustedRootPath string, verifyOnlyWithKey bool, co *cosign.CheckOpts) error {
 	var err error
 	if trustedRootPath != "" {
@@ -71,15 +128,48 @@ func SetTrustedMaterial(trustedRootPath string, verifyOnlyWithKey bool, co *cosi
 		if err != nil {
 			return fmt.Errorf("loading trusted root: %w", err)
 		}
+		co.PQCTrustedMaterial = co.TrustedMaterial
 		return nil
 	}
 	if verifyOnlyWithKey {
+		co.PQCTrustedMaterialErr = errors.New("no trusted root is loaded for a key with --rekor-threshold=0. To verify a bundle with a transparency log proof, remove --rekor-threshold=0 or provide --trusted-root")
 		return nil
 	}
-	co.TrustedMaterial, err = cosign.TrustedRoot()
+	hasClassical, err := cosign.HasTUFRepo(cosign.ClassicalTUFRepo)
 	if err != nil {
 		return fmt.Errorf("getting trusted root from TUF for bundle verification: %w", err)
 	}
+	hasPQC, err := cosign.HasPQCRepo()
+	if err != nil {
+		return fmt.Errorf("getting PQC trusted root from TUF for bundle verification: %w", err)
+	}
+	if hasClassical || !hasPQC {
+		co.TrustedMaterial, err = cosign.TrustedRoot()
+		if err != nil {
+			return fmt.Errorf("getting trusted root from TUF for bundle verification: %w", err)
+		}
+	}
+	if !hasPQC {
+		co.PQCTrustedMaterialErr = fmt.Errorf("PQC %w (run `cosign initialize`)", cosign.ErrTUFRepoNotConfigured)
+		return nil
+	}
+	return setPQCTrustedMaterial(co, cosign.PQCTrustedRoot)
+}
+
+// setPQCTrustedMaterial loads the PQC trusted root. If it cannot be loaded but
+// a classical trusted root is available, the error is recorded so that only v2
+// bundles fail verification and classical v1 bundles can still be verified.
+func setPQCTrustedMaterial(co *cosign.CheckOpts, load func() (root.TrustedMaterial, error)) error {
+	tm, err := load()
+	if err == nil {
+		co.PQCTrustedMaterial = tm
+		return nil
+	}
+	err = fmt.Errorf("getting PQC trusted root from TUF for bundle verification: %w", err)
+	if co.TrustedMaterial == nil {
+		return err
+	}
+	co.PQCTrustedMaterialErr = err
 	return nil
 }
 
@@ -93,7 +183,7 @@ func PrintVerificationHeader(ctx context.Context, imgRef string, co *cosign.Chec
 		}
 		ui.Infof(ctx, "  - The cosign claims were validated")
 	}
-	if bundleVerified {
+	if bundleVerified && !co.IgnoreTlog {
 		ui.Infof(ctx, "  - Existence of the claims in the transparency log was verified offline")
 	} else if co.RekorClient != nil {
 		ui.Infof(ctx, "  - The claims were present in the transparency log")
@@ -103,7 +193,11 @@ func PrintVerificationHeader(ctx context.Context, imgRef string, co *cosign.Chec
 		ui.Infof(ctx, "  - The signatures were verified against the specified public key")
 	}
 	if fulcioVerified {
-		ui.Infof(ctx, "  - The code-signing certificate was verified using trusted certificate authority certificates")
+		if co.PQCOnly && !co.IgnoreTlog {
+			ui.Infof(ctx, "  - The signing identity was verified against the transparency log")
+		} else {
+			ui.Infof(ctx, "  - The code-signing certificate or signing identity was verified using trusted root material")
+		}
 	}
 }
 
@@ -234,5 +328,8 @@ func PrintVerification(ctx context.Context, verified []oci.Signature, output str
 // signed timestamps, and a key is explicitly provided instead of using
 // a Fulcio certificate either via a key or security key.
 func verifyOfflineWithKey(keyRef string, sk bool, co *cosign.CheckOpts) bool {
+	if co == nil {
+		return false
+	}
 	return (keyRef != "" || sk) && co.IgnoreTlog && !co.UseSignedTimestamps && co.TimestampThreshold <= 0
 }

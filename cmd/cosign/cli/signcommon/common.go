@@ -18,12 +18,14 @@ import (
 	"bytes"
 	"context"
 	"crypto"
+	"crypto/mldsa"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 
 	"net/http"
@@ -144,7 +146,7 @@ func ShouldUploadToTlog(ctx context.Context, ko options.KeyOpts, ref name.Refere
 // ConfirmPrivacyStatement prompts the user with the Sigstore privacy statement
 // if the operation will record data to a public transparency log.
 func ConfirmPrivacyStatement(ctx context.Context, ko options.KeyOpts) error {
-	isKeyless := (ko.KeyRef == "" && !ko.Sk) || ko.IssueCertificateForExistingKey
+	isKeyless := (!ko.ExperimentalPQC && ko.KeyRef == "" && !ko.Sk) || ko.IssueCertificateForExistingKey
 	// The privacy statement applies when publishing to the public Rekor
 	// transparency log or the public Fulcio Certificate Transparency (CT) log.
 	if hasPublicGoodRekorURL(ko.SigningConfig) ||
@@ -420,8 +422,237 @@ type CommonBundleOpts struct {
 	OCIRemoteOpts []ociremote.Option
 }
 
+// WarnExperimentalPQC emits a prominent warning to stderr when experimental
+// post-quantum signing is enabled.
+func WarnExperimentalPQC(ctx context.Context) {
+	ui.Warnf(ctx, "EXPERIMENTAL PQC SIGNING ENABLED: Post-quantum cryptography (ML-DSA) and Bundle v2 are experimental and subject to breaking changes. Do not rely on these signatures for production workloads.")
+}
+
+// ValidatePQCFlags validates CLI flags that are incompatible with
+// --experimental-pqc without requiring a loaded SigningConfig.
+func ValidatePQCFlags(ko options.KeyOpts, cert, certChain string) error {
+	if !ko.ExperimentalPQC {
+		return nil
+	}
+	if ko.Sk {
+		return errors.New("--sk (security key) is not supported with --experimental-pqc")
+	}
+	if (cert != "" || certChain != "") && ko.KeyRef == "" {
+		return errors.New("--certificate and --certificate-chain require --key with --experimental-pqc")
+	}
+	if ko.IssueCertificateForExistingKey {
+		return errors.New("--issue-certificate is not supported with --experimental-pqc")
+	}
+	if ko.SigningAlgorithm != "" {
+		if ko.KeyRef != "" {
+			return errors.New("--signing-algorithm cannot be used with --key and --experimental-pqc, since the key determines the algorithm")
+		}
+		if algorithms := cosign.GetPQCAlgorithms(); !slices.Contains(algorithms, ko.SigningAlgorithm) {
+			return fmt.Errorf("invalid signing algorithm for --experimental-pqc: %s. Supported algorithms are: %s", ko.SigningAlgorithm, strings.Join(algorithms, ", "))
+		}
+	}
+	return nil
+}
+
+// ValidatePQCSigningOpts validates signing options when --experimental-pqc is enabled.
+func ValidatePQCSigningOpts(ko options.KeyOpts, cert, certChain string) error {
+	if err := ValidatePQCFlags(ko, cert, certChain); err != nil {
+		return err
+	}
+	if !ko.ExperimentalPQC {
+		return nil
+	}
+	if ko.SigningConfig == nil {
+		return errors.New("--experimental-pqc requires a signing config")
+	}
+	if !usesTransparencyLog(ko.SigningConfig) {
+		if ko.KeyRef == "" && len(ko.SigningConfig.FulcioCertificateAuthorityURLs()) == 0 {
+			return errors.New("--experimental-pqc requires --key or a signing config with a Rekor v3 transparency log or a Fulcio certificate authority (run 'cosign initialize' or provide --signing-config)")
+		}
+		if signsWithCertificate(ko, cert, certChain) && len(ko.SigningConfig.TimestampAuthorityURLs()) == 0 {
+			return errors.New("signing with a certificate and --experimental-pqc requires a signing config with a timestamp authority")
+		}
+		return nil
+	}
+	if cert != "" || certChain != "" {
+		return errors.New("--certificate and --certificate-chain are not supported with --experimental-pqc and a transparency log")
+	}
+	if ko.SigningAlgorithm != "" {
+		return errors.New("--signing-algorithm is not supported with --experimental-pqc and a transparency log")
+	}
+	// Don't fall back to signing without a log if the one in the signing config can't be used.
+	if _, err := root.SelectService(ko.SigningConfig.RekorLogURLs(), sign.IdentityRekorAPIVersions, time.Now()); err != nil {
+		return fmt.Errorf("the transparency log for --experimental-pqc must be an active Rekor v3 log (run 'cosign initialize' or provide --signing-config): %w", err)
+	}
+	if ko.TSAClientCACert != "" || ko.TSAClientCert != "" || ko.TSAClientKey != "" || ko.TSAServerName != "" {
+		return errors.New("timestamp authority flags are not supported with --experimental-pqc and a transparency log")
+	}
+	return nil
+}
+
+// usesTransparencyLog returns whether PQC signatures are logged. This only
+// depends on whether the signing config lists a log.
+func usesTransparencyLog(signingConfig *root.SigningConfig) bool {
+	return len(signingConfig.RekorLogURLs()) > 0
+}
+
+// signsWithCertificate returns whether PQC signing without a transparency log uses a
+// certificate. Either the caller provides one for the managed key, or there's no
+// managed key and Fulcio issues one for an ephemeral key.
+func signsWithCertificate(ko options.KeyOpts, cert, certChain string) bool {
+	return ko.KeyRef == "" || cert != "" || certChain != ""
+}
+
+// SignPQCBundle signs the content and returns a Bundle v2. The signature is logged
+// if the signing config lists a transparency log. Otherwise, it's signed with the
+// managed key or a certificate, and timestamped if the signing config has a timestamp
+// authority.
+func SignPQCBundle(ctx context.Context, ko options.KeyOpts, cert, certChain string, content sign.Content) ([]byte, error) {
+	if usesTransparencyLog(ko.SigningConfig) {
+		cred, cleanup, err := GetIdentityCredential(ctx, ko)
+		if err != nil {
+			return nil, fmt.Errorf("getting identity credential: %w", err)
+		}
+		defer cleanup()
+		return cbundle.SignIdentityData(ctx, content, cred, ko.SigningConfig, ko.TrustedMaterial)
+	}
+
+	ui.Infof(ctx, "Signing without a transparency log. Use --rekor-threshold=0 to verify this signature.")
+	tsaClientTransport, err := newTSAClientTransport(ko)
+	if err != nil {
+		return nil, err
+	}
+	signOpts := cbundle.SignOptions{TSAClientTransport: tsaClientTransport}
+
+	if !signsWithCertificate(ko, cert, certChain) {
+		keypair, err := mldsaKeypairFromKeyRef(ctx, ko)
+		if err != nil {
+			return nil, err
+		}
+		defer keypair.Close()
+		return cbundle.SignKeyData(ctx, content, keypair, ko.SigningConfig, ko.TrustedMaterial, signOpts)
+	}
+
+	if ko.KeyRef == "" && ko.SigningAlgorithm == "" {
+		ko.SigningAlgorithm, err = signature.FormatSignatureAlgorithmFlag(pb_go_v1.PublicKeyDetails_ML_DSA_44)
+		if err != nil {
+			return nil, fmt.Errorf("formatting signature algorithm: %w", err)
+		}
+	}
+	keypair, certBytes, chainBytes, idToken, err := GetKeypairAndToken(ctx, ko, cert, certChain)
+	if err != nil {
+		return nil, fmt.Errorf("getting keypair and token: %w", err)
+	}
+	if closer, ok := keypair.(interface{ Close() }); ok {
+		defer closer.Close()
+	}
+	if err := requireMLDSAKeypair(keypair); err != nil {
+		return nil, err
+	}
+	return cbundle.SignPKIData(ctx, content, keypair, idToken, certBytes, chainBytes, ko.SigningConfig, ko.TrustedMaterial, signOpts)
+}
+
+// newTSAClientTransport returns the transport for the timestamp authority's mTLS
+// flags, or nil if they aren't set.
+func newTSAClientTransport(ko options.KeyOpts) (http.RoundTripper, error) {
+	if ko.TSAClientCACert == "" && (ko.TSAClientCert == "" || ko.TSAClientKey == "") {
+		return nil, nil
+	}
+	transport, err := client.GetHTTPTransport(ko.TSAClientCACert, ko.TSAClientCert, ko.TSAClientKey, ko.TSAServerName, 30*time.Second)
+	if err != nil {
+		return nil, fmt.Errorf("getting TSA client transport: %w", err)
+	}
+	return transport, nil
+}
+
+// mldsaKeypairFromKeyRef loads the managed key for PQC signing, which must be an
+// ML-DSA key. The caller must close it.
+func mldsaKeypairFromKeyRef(ctx context.Context, ko options.KeyOpts) (*key.SignerVerifierKeypair, error) {
+	sv, err := sigs.SignerVerifierFromKeyRef(ctx, ko.KeyRef, ko.PassFunc, ko.DefaultLoadOptions)
+	if err != nil {
+		return nil, fmt.Errorf("reading key: %w", err)
+	}
+	keypair, err := key.NewSignerVerifierKeypair(sv, ko.DefaultLoadOptions)
+	if err != nil {
+		if closer, ok := sv.(interface{ Close() }); ok {
+			closer.Close()
+		}
+		return nil, fmt.Errorf("creating signerverifier keypair: %w", err)
+	}
+	if err := requireMLDSAKeypair(keypair); err != nil {
+		keypair.Close()
+		return nil, err
+	}
+	return keypair, nil
+}
+
+func requireMLDSAKeypair(keypair sign.Keypair) error {
+	if _, ok := keypair.GetPublicKey().(*mldsa.PublicKey); !ok {
+		return fmt.Errorf("--experimental-pqc requires an ML-DSA key (generate one with 'cosign generate-key-pair --algorithm mldsa-44'), got %T", keypair.GetPublicKey())
+	}
+	return nil
+}
+
+// GetIdentityCredential constructs a sign.IdentityCredential for transparent PQC
+// signing (OIDC keyless or managed ML-DSA-44 key). Callers must invoke the
+// returned cleanup function when non-nil.
+func GetIdentityCredential(ctx context.Context, ko options.KeyOpts) (sign.IdentityCredential, func(), error) {
+	if ko.Sk {
+		return nil, nil, errors.New("--sk (security key) is not supported with --experimental-pqc")
+	}
+	if ko.KeyRef == "" {
+		var oidcServices []root.Service
+		if ko.SigningConfig != nil {
+			oidcServices = ko.SigningConfig.OIDCProviderURLs()
+		}
+		idToken, err := auth.RetrieveIDToken(ctx, auth.IDTokenConfig{
+			TokenOrPath:      ko.IDToken,
+			DisableProviders: ko.OIDCDisableProviders,
+			Provider:         ko.OIDCProvider,
+			AuthFlow:         ko.FulcioAuthFlow,
+			OIDCServices:     oidcServices,
+			ClientID:         ko.OIDCClientID,
+			ClientSecret:     ko.OIDCClientSecret,
+			RedirectURL:      ko.OIDCRedirectURL,
+		})
+		if err != nil {
+			return nil, nil, fmt.Errorf("retrieving ID token: %w", err)
+		}
+		return &sign.OIDCCredential{Token: idToken}, func() {}, nil
+	}
+
+	keypair, err := mldsaKeypairFromKeyRef(ctx, ko)
+	if err != nil {
+		return nil, nil, err
+	}
+	if keypair.GetSigningAlgorithm() != pb_go_v1.PublicKeyDetails_ML_DSA_44 {
+		keypair.Close()
+		return nil, nil, fmt.Errorf("unsupported ML-DSA parameters %s: %w", keypair.GetKeyAlgorithm(), cosign.ErrUnsupportedMLDSAParameters)
+	}
+	return &sign.PublicKeyCredential{Keypair: keypair}, keypair.Close, nil
+}
+
 // NewAttestationBundle uses signing config and trusted root to sign an attestation and create a bundle.
 func NewAttestationBundle(ctx context.Context, ko options.KeyOpts, cert, certChain string, bundleOpts CommonBundleOpts, signingConfig *root.SigningConfig, trustedMaterial root.TrustedMaterial) ([]byte, error) {
+	if ko.ExperimentalPQC {
+		koCopy := ko
+		if signingConfig != nil {
+			koCopy.SigningConfig = signingConfig
+		}
+		koCopy.TrustedMaterial = trustedMaterial
+		if err := ValidatePQCSigningOpts(koCopy, cert, certChain); err != nil {
+			return nil, err
+		}
+		bundle, err := SignPQCBundle(ctx, koCopy, cert, certChain, &sign.DSSEData{
+			Data:        bundleOpts.Payload,
+			PayloadType: "application/vnd.in-toto+json",
+		})
+		if err != nil {
+			return nil, fmt.Errorf("signing PQC bundle: %w", err)
+		}
+		return bundle, nil
+	}
+
 	keypair, certBytes, chainBytes, idToken, err := GetKeypairAndToken(ctx, ko, cert, certChain)
 	if err != nil {
 		return nil, fmt.Errorf("getting keypair and token: %w", err)
@@ -435,12 +666,9 @@ func NewAttestationBundle(ctx context.Context, ko options.KeyOpts, cert, certCha
 		PayloadType: "application/vnd.in-toto+json",
 	}
 
-	var tsaClientTransport http.RoundTripper
-	if ko.TSAClientCACert != "" || (ko.TSAClientCert != "" && ko.TSAClientKey != "") {
-		tsaClientTransport, err = client.GetHTTPTransport(ko.TSAClientCACert, ko.TSAClientCert, ko.TSAClientKey, ko.TSAServerName, 30*time.Second)
-		if err != nil {
-			return nil, fmt.Errorf("getting TSA client transport: %w", err)
-		}
+	tsaClientTransport, err := newTSAClientTransport(ko)
+	if err != nil {
+		return nil, err
 	}
 	signOpts := cbundle.SignOptions{TSAClientTransport: tsaClientTransport}
 
@@ -486,6 +714,11 @@ func LoadSigningConfigAndTrustedMaterial(ctx context.Context, ko *options.KeyOpt
 		}
 	case noSigningConfig:
 		ko.SigningConfig = NewEmptySigningConfig()
+	case ko.ExperimentalPQC:
+		ko.SigningConfig, err = cosign.PQCSigningConfig()
+		if err != nil {
+			return fmt.Errorf("error getting signing config from the PQC TUF repository (run 'cosign initialize' or provide --signing-config): %w", err)
+		}
 	default:
 		ko.SigningConfig, err = cosign.SigningConfig()
 		if err != nil {
@@ -502,10 +735,20 @@ func LoadSigningConfigAndTrustedMaterial(ctx context.Context, ko *options.KeyOpt
 			return fmt.Errorf("loading trusted root: %w", err)
 		}
 	} else if signingConfigHasServices(ko.SigningConfig) {
-		ko.TrustedMaterial, err = cosign.TrustedRoot()
+		if ko.ExperimentalPQC {
+			ko.TrustedMaterial, err = cosign.PQCTrustedRoot()
+		} else {
+			ko.TrustedMaterial, err = cosign.TrustedRoot()
+		}
 		if err != nil {
+			if ko.ExperimentalPQC {
+				return fmt.Errorf("loading trusted root for --experimental-pqc self-verification (specify --trusted-root or initialize a PQC TUF root): %w", err)
+			}
 			ui.Warnf(ctx, "Could not fetch trusted_root.json from the TUF repository. Continuing without trusted root. Error from TUF: %v", err)
 		}
+	}
+	if ko.ExperimentalPQC && ko.TrustedMaterial == nil && signingConfigHasServices(ko.SigningConfig) {
+		return fmt.Errorf("trusted root is required for --experimental-pqc self-verification (specify --trusted-root or initialize a PQC TUF root)")
 	}
 
 	return nil
@@ -514,6 +757,10 @@ func LoadSigningConfigAndTrustedMaterial(ctx context.Context, ko *options.KeyOpt
 // RequireFulcioForCertificate returns an error when keyless or certificate-based signing is
 // requested and the signing config has no Fulcio certificate authority.
 func RequireFulcioForCertificate(ko options.KeyOpts) error {
+	if ko.ExperimentalPQC {
+		// Logged PQC signatures don't use Fulcio, and ValidatePQCSigningOpts checks the rest.
+		return nil
+	}
 	var signType string
 	switch {
 	case ko.KeyRef == "" && !ko.Sk:

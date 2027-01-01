@@ -62,6 +62,10 @@ func SignBlob() *cobra.Command {
 			if options.NOf(o.Key, o.SecurityKey.Use) > 1 {
 				return &options.KeyParseError{}
 			}
+			if o.ExperimentalPQC {
+				// ValidatePQCFlags checks the signing algorithm
+				return nil
+			}
 
 			// Check if the algorithm is in the list of supported algorithms
 			supportedAlgorithms := cosign.GetSupportedAlgorithms()
@@ -98,7 +102,14 @@ func SignBlob() *cobra.Command {
 				TSAClientKey:                   o.TSAClientKey,
 				TSAServerName:                  o.TSAServerName,
 				IssueCertificateForExistingKey: o.IssueCertificate,
-				SigningAlgorithm:               o.SigningAlgorithm,
+				ExperimentalPQC:                o.ExperimentalPQC,
+			}
+			// The flag's default is a classical algorithm
+			if !o.ExperimentalPQC || cmd.Flags().Changed("signing-algorithm") {
+				ko.SigningAlgorithm = o.SigningAlgorithm
+			}
+			if err := signcommon.ValidatePQCFlags(ko, o.Cert, o.CertChain); err != nil {
+				return err
 			}
 			if err := signcommon.LoadSigningConfigAndTrustedMaterial(cmd.Context(), &ko, o.NoSigningConfig, o.SigningConfigPath, o.TrustedRootPath); err != nil {
 				return err
