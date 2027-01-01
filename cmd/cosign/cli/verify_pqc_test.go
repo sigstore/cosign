@@ -15,6 +15,7 @@
 package cli
 
 import (
+	"crypto/x509"
 	"fmt"
 	"net/http/httptest"
 	"os"
@@ -29,6 +30,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/sigstore/cosign/v4/internal/test"
 	"github.com/sigstore/sigstore-go/pkg/root"
+	"github.com/sigstore/sigstore/pkg/cryptoutils"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 )
@@ -82,7 +84,7 @@ func TestExperimentalPQCOnlyFlagRegisteredAndWired(t *testing.T) {
 	})
 }
 
-func TestPQCManagedKeyWithoutLog(t *testing.T) {
+func TestPQCWithoutLog(t *testing.T) {
 	td := t.TempDir()
 	t.Setenv("COSIGN_PASSWORD", "")
 	t.Setenv("TUF_ROOT", filepath.Join(td, "tuf"))
@@ -97,13 +99,30 @@ func TestPQCManagedKeyWithoutLog(t *testing.T) {
 	predicatePath := writeFile("predicate.json", []byte("{}"))
 
 	tsa := test.StartMLDSATimestampAuthority(t)
-	signingConfig, err := test.NewUnloggedSigningConfig(t, tsa.URI).MarshalJSON()
+	ca := test.StartMLDSACertificateAuthority(t)
+	signingConfig, err := test.NewUnloggedSigningConfig(t, tsa.URI).AddFulcioCertificateAuthorityURLs(ca.Service()).MarshalJSON()
 	require.NoError(t, err)
-	trustedRoot, err := root.NewTrustedRoot(root.TrustedRootMediaType01, nil, nil, []root.TimestampingAuthority{tsa}, nil)
+	trustedRoot, err := root.NewTrustedRoot(root.TrustedRootMediaType01, []root.CertificateAuthority{&ca.FulcioCertificateAuthority}, nil, []root.TimestampingAuthority{tsa}, nil)
 	require.NoError(t, err)
 	trustedRootBytes, err := trustedRoot.MarshalJSON()
 	require.NoError(t, err)
 	trustedRootPath := writeFile("trusted_root.json", trustedRootBytes)
+	serviceArgs := []string{"--signing-config=" + writeFile("signing_config.json", signingConfig), "--trusted-root=" + trustedRootPath}
+
+	pubPEM, err := os.ReadFile(keyPrefix + ".pub")
+	require.NoError(t, err)
+	pub, err := cryptoutils.UnmarshalPEMToPublicKey(pubPEM)
+	require.NoError(t, err)
+	leaf, err := ca.Issue(pub)
+	require.NoError(t, err)
+	leafPEM, err := cryptoutils.MarshalCertificateToPEM(leaf)
+	require.NoError(t, err)
+	chainPEM, err := cryptoutils.MarshalCertificatesToPEM([]*x509.Certificate{ca.Intermediates[0], ca.Root})
+	require.NoError(t, err)
+	certificateArgs := []string{"--certificate=" + writeFile("leaf.pem", leafPEM), "--certificate-chain=" + writeFile("chain.pem", chainPEM)}
+
+	signKeyArgs, verifyKeyArgs := []string{"--key=" + keyPrefix + ".key"}, []string{"--key=" + keyPrefix + ".pub"}
+	identityArgs := []string{"--certificate-oidc-issuer=" + test.PQCIssuer, "--certificate-identity=" + test.PQCIdentity, "--trusted-root=" + trustedRootPath}
 
 	srv := httptest.NewServer(registry.New(registry.WithReferrersSupport(true)))
 	t.Cleanup(srv.Close)
@@ -124,13 +143,24 @@ func TestPQCManagedKeyWithoutLog(t *testing.T) {
 		verifyArgs []string
 	}{
 		{
-			name:     "without services",
-			signArgs: []string{"--no-signing-config"},
+			name:       "key without services",
+			signArgs:   append(signKeyArgs, "--no-signing-config"),
+			verifyArgs: verifyKeyArgs,
 		},
 		{
-			name:       "with a timestamp",
-			signArgs:   []string{"--signing-config=" + writeFile("signing_config.json", signingConfig), "--trusted-root=" + trustedRootPath},
-			verifyArgs: []string{"--timestamp-threshold=1", "--trusted-root=" + trustedRootPath},
+			name:       "key with a timestamp",
+			signArgs:   slices.Concat(signKeyArgs, serviceArgs),
+			verifyArgs: append(verifyKeyArgs, "--timestamp-threshold=1", "--trusted-root="+trustedRootPath),
+		},
+		{
+			name:       "certificate from Fulcio",
+			signArgs:   append(serviceArgs, "--identity-token="+test.FakeIdentityToken()),
+			verifyArgs: identityArgs,
+		},
+		{
+			name:       "certificate for a key",
+			signArgs:   slices.Concat(signKeyArgs, serviceArgs, certificateArgs),
+			verifyArgs: identityArgs,
 		},
 	} {
 		for _, tc := range []struct {
@@ -152,13 +182,13 @@ func TestPQCManagedKeyWithoutLog(t *testing.T) {
 				} else {
 					bundleArgs = []string{"--bundle=" + filepath.Join(t.TempDir(), "bundle.json")}
 				}
-				signArgs := slices.Concat([]string{tc.sign, "--experimental-pqc", "--key=" + keyPrefix + ".key"}, config.signArgs, tc.signArgs, bundleArgs, []string{artifact})
+				signArgs := slices.Concat([]string{tc.sign, "--experimental-pqc"}, config.signArgs, tc.signArgs, bundleArgs, []string{artifact})
 				require.NoError(t, execSilent(New(), signArgs...))
 
-				verifyArgs := slices.Concat([]string{tc.verify, "--key=" + keyPrefix + ".pub"}, config.verifyArgs, bundleArgs, []string{artifact})
+				verifyArgs := slices.Concat([]string{tc.verify}, config.verifyArgs, bundleArgs, []string{artifact})
 				require.NoError(t, execSilent(New(), append(verifyArgs, "--rekor-threshold=0")...))
 				require.NoError(t, execSilent(New(), append(verifyArgs, "--rekor-threshold=0", "--experimental-pqc-only")...))
-				if len(config.verifyArgs) > 0 {
+				if slices.Contains(config.verifyArgs, "--trusted-root="+trustedRootPath) {
 					require.ErrorContains(t, execSilent(New(), verifyArgs...), "does not contain a transparency log proof")
 				}
 			})

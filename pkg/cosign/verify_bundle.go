@@ -161,10 +161,10 @@ func VerifyBundleV2(_ context.Context, co *CheckOpts, artifactPolicyOption verif
 	switch {
 	case bundle.HasTransparencyLogProof():
 		return co.verifyLoggedBundleV2(artifactPolicyOption, bundle)
-	case bundle.HasCertificate():
-		return nil, errors.New("v2 certificate-based (non-transparent) bundles are not yet supported")
 	case !co.IgnoreTlog:
 		return nil, errors.New("v2 bundle does not contain a transparency log proof, which is required unless --rekor-threshold=0 is set")
+	case bundle.HasCertificate():
+		return co.verifyPKIBundleV2(artifactPolicyOption, bundle)
 	default:
 		return co.verifyKeyBundleV2(artifactPolicyOption, bundle)
 	}
@@ -237,6 +237,31 @@ func (co *CheckOpts) verifyKeyBundleV2(artifactPolicyOption verify.ArtifactPolic
 		return nil, err
 	}
 	return verifier.Verify(bundle, verify.NewPolicy(artifactPolicyOption, verify.WithKey()))
+}
+
+// verifyPKIBundleV2 verifies a bundle signed with a certificate and no transparency
+// log. It always requires a signed timestamp, because the certificate has usually
+// expired and nothing else in the bundle shows when the signature was made.
+//
+// SCTs aren't checked, regardless of co.IgnoreSCT, because Fulcio doesn't upload
+// ML-DSA certificates to a certificate transparency log.
+func (co *CheckOpts) verifyPKIBundleV2(artifactPolicyOption verify.ArtifactPolicyOption, bundle verify.VerifiableEntity) (*verify.IdentityVerificationResult, error) {
+	if !isNilInterface(co.SigVerifier) {
+		return nil, errors.New("v2 bundle was signed with a certificate, so an expected identity is required to verify it instead of a public key")
+	}
+	trustedMaterial, err := co.v2TrustedMaterial()
+	if err != nil {
+		return nil, err
+	}
+	identityPolicy, err := co.buildCertificateIdentityPolicy()
+	if err != nil {
+		return nil, err
+	}
+	verifier, err := verify.NewPKIVerifier(trustedMaterial, verify.WithPKISignedTimestamps(co.timestampThreshold()))
+	if err != nil {
+		return nil, err
+	}
+	return verifier.Verify(bundle, verify.NewPolicy(artifactPolicyOption, identityPolicy))
 }
 
 // mldsaKeyParameters checks that the verifier has a valid ML-DSA key and returns its

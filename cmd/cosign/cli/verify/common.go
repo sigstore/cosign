@@ -193,7 +193,7 @@ func PrintVerificationHeader(ctx context.Context, imgRef string, co *cosign.Chec
 		ui.Infof(ctx, "  - The signatures were verified against the specified public key")
 	}
 	if fulcioVerified {
-		if co.PQCOnly {
+		if co.PQCOnly && !co.IgnoreTlog {
 			ui.Infof(ctx, "  - The signing identity was verified against the transparency log")
 		} else {
 			ui.Infof(ctx, "  - The code-signing certificate or signing identity was verified using trusted root material")

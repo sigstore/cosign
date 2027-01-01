@@ -26,6 +26,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -48,6 +49,7 @@ import (
 	"github.com/sigstore/sigstore-go/pkg/sign"
 	"github.com/sigstore/sigstore-go/pkg/testing/ca"
 	"github.com/sigstore/sigstore-go/pkg/verify"
+	"github.com/sigstore/sigstore/pkg/cryptoutils"
 	"github.com/sigstore/sigstore/pkg/signature"
 	"github.com/stretchr/testify/require"
 	formatsLog "github.com/transparency-dev/formats/log"
@@ -267,7 +269,7 @@ func TestVerifyV1AndV2IsolationMatrix(t *testing.T) {
 		{"v2 rejects key+identities", &CheckOpts{SigVerifier: mldsa44V, Identities: ids, PQCTrustedMaterial: tmFor(keyLog)}, artOpt(), keyPlain, "cannot specify both", nil},
 		{"v2 rejects empty policy", &CheckOpts{PQCTrustedMaterial: tmFor(oidcLog)}, artOpt(), oidcPlain, "either a public key verifier or an expected identity is required", nil},
 		{"v2 rejects unlogged key bundle", &CheckOpts{SigVerifier: mldsa44V, PQCTrustedMaterial: tmFor(keyLog)}, artOpt(), rawKeyV2, "does not contain a transparency log proof", nil},
-		{"v2 rejects Certificate", &CheckOpts{Identities: ids, PQCTrustedMaterial: tmFor(oidcLog)}, artOpt(), certV2, "v2 certificate-based (non-transparent) bundles are not yet supported", nil},
+		{"v2 rejects unlogged certificate bundle", &CheckOpts{Identities: ids, PQCTrustedMaterial: tmFor(oidcLog)}, artOpt(), certV2, "does not contain a transparency log proof", nil},
 		{"v2 rejects nil CheckOpts", nil, artOpt(), oidcPlain, "check options must not be nil", nil},
 		{"v2 rejects typed-nil bundle", &CheckOpts{Identities: ids, PQCTrustedMaterial: tmFor(oidcLog)}, artOpt(), typedNilB, "bundle must not be nil", nil},
 		{"v2 rejects nil policy", &CheckOpts{Identities: ids, PQCTrustedMaterial: tmFor(oidcLog)}, nil, oidcPlain, "artifact policy option must not be nil", nil},
@@ -370,6 +372,80 @@ func TestVerifyBundleV2_ManagedKeyWithoutLog(t *testing.T) {
 			require.Len(t, res.Timestamps, tc.wantTimestamps)
 		})
 	}
+}
+
+func TestVerifyBundleV2_CertificateWithoutLog(t *testing.T) {
+	artifact := []byte("artifact")
+	digest := sha256.Sum256(artifact)
+	hash := &v1.Hash{Algorithm: "sha256", Hex: hex.EncodeToString(digest[:])}
+	stmt := fmt.Appendf(nil, `{"_type":"https://in-toto.io/Statement/v1","subject":[{"name":"img","digest":{"sha256":%q}}],"predicateType":"https://example.com/pqc","predicate":{}}`, hash.Hex)
+
+	ca := test.StartMLDSACertificateAuthority(t)
+	tsa1, tsa2 := test.StartMLDSATimestampAuthority(t), test.StartMLDSATimestampAuthority(t)
+	trustedRoot := func(ca *test.MLDSACertificateAuthority, tsas ...root.TimestampingAuthority) *root.TrustedRoot {
+		return mustVal(root.NewTrustedRoot(root.TrustedRootMediaType01, []root.CertificateAuthority{&ca.FulcioCertificateAuthority}, nil, tsas, nil))
+	}
+	trustBoth, trustFirst := trustedRoot(ca, tsa1, tsa2), trustedRoot(ca, tsa1)
+	signPKI := func(t *testing.T, content sign.Content, tsaURLs ...string) *sgbundle.BundleV2 {
+		t.Helper()
+		keypair, err := sign.NewMLDSAKeypair()
+		require.NoError(t, err)
+		// GitHub workflow repository
+		leaf, err := ca.Issue(keypair.GetPublicKey(), pkix.Extension{Id: asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 57264, 1, 5}, Value: []byte("sigstore/cosign")})
+		require.NoError(t, err)
+		leafPEM, err := cryptoutils.MarshalCertificateToPEM(leaf)
+		require.NoError(t, err)
+		bundleBytes, err := cbundle.SignPKIData(t.Context(), content, keypair, "", leafPEM, nil, test.NewUnloggedSigningConfig(t, tsaURLs...), nil, cbundle.SignOptions{})
+		require.NoError(t, err)
+		b := &sgbundle.BundleV2{}
+		require.NoError(t, b.UnmarshalJSON(bundleBytes))
+		return b
+	}
+	oneTimestamp := signPKI(t, &sign.PlainData{DataReader: bytes.NewReader(artifact)}, tsa1.URI)
+	twoTimestamps := signPKI(t, &sign.PlainData{DataReader: bytes.NewReader(artifact)}, tsa1.URI, tsa2.URI)
+	attestation := signPKI(t, &sign.DSSEData{Data: stmt, PayloadType: "application/vnd.in-toto+json"}, tsa1.URI)
+	ids := []Identity{{Issuer: test.PQCIssuer, Subject: test.PQCIdentity}}
+
+	for _, tc := range []struct {
+		name           string
+		co             CheckOpts
+		artifact       []byte
+		bundle         *sgbundle.BundleV2
+		wantTimestamps int
+		wantErr        string
+	}{
+		{"one timestamp", CheckOpts{IgnoreTlog: true, Identities: ids, PQCTrustedMaterial: trustFirst}, artifact, oneTimestamp, 1, ""},
+		{"two timestamps", CheckOpts{IgnoreTlog: true, TimestampThreshold: 2, Identities: ids, PQCTrustedMaterial: trustBoth}, artifact, twoTimestamps, 2, ""},
+		{"attestation", CheckOpts{PQCOnly: true, IgnoreTlog: true, Identities: ids, PQCTrustedMaterial: trustFirst}, artifact, attestation, 1, ""},
+		{"GitHub workflow repository", CheckOpts{IgnoreTlog: true, CertGithubWorkflowRepository: "sigstore/cosign", Identities: ids, PQCTrustedMaterial: trustFirst}, artifact, oneTimestamp, 1, ""},
+		{"wrong GitHub workflow repository", CheckOpts{IgnoreTlog: true, CertGithubWorkflowRepository: "sigstore/rekor", Identities: ids, PQCTrustedMaterial: trustFirst}, artifact, oneTimestamp, 0, "failed to verify certificate identity"},
+		{"wrong subject", CheckOpts{IgnoreTlog: true, Identities: []Identity{{Issuer: test.PQCIssuer, Subject: "bar@example.com"}}, PQCTrustedMaterial: trustFirst}, artifact, oneTimestamp, 0, "failed to verify certificate identity"},
+		{"wrong issuer", CheckOpts{IgnoreTlog: true, Identities: []Identity{{Issuer: "https://other.example.com", Subject: test.PQCIdentity}}, PQCTrustedMaterial: trustFirst}, artifact, oneTimestamp, 0, "failed to verify certificate identity"},
+		{"wrong artifact", CheckOpts{IgnoreTlog: true, Identities: ids, PQCTrustedMaterial: trustFirst}, []byte("other"), oneTimestamp, 0, "failed to verify signature"},
+		{"timestamp threshold not met", CheckOpts{IgnoreTlog: true, TimestampThreshold: 2, Identities: ids, PQCTrustedMaterial: trustFirst}, artifact, twoTimestamps, 0, "threshold not met"},
+		{"untrusted timestamp authority", CheckOpts{IgnoreTlog: true, Identities: ids, PQCTrustedMaterial: trustedRoot(ca, tsa2)}, artifact, oneTimestamp, 0, "threshold not met"},
+		{"untrusted certificate authority", CheckOpts{IgnoreTlog: true, Identities: ids, PQCTrustedMaterial: trustedRoot(test.StartMLDSACertificateAuthority(t), tsa1)}, artifact, oneTimestamp, 0, "failed to verify leaf certificate"},
+		{"log required", CheckOpts{Identities: ids, PQCTrustedMaterial: trustFirst}, artifact, oneTimestamp, 0, "--rekor-threshold=0"},
+		{"no PQC trusted root", CheckOpts{IgnoreTlog: true, Identities: ids, TrustedMaterial: trustFirst}, artifact, oneTimestamp, 0, "a PQC trusted root is required"},
+		{"public key", CheckOpts{IgnoreTlog: true, SigVerifier: mustVal(signature.LoadDefaultVerifier(mustVal(sign.NewMLDSAKeypair()).GetPublicKey())), PQCTrustedMaterial: trustFirst}, artifact, oneTimestamp, 0, "signed with a certificate"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res, err := VerifyBundleV2(t.Context(), &tc.co, verify.WithArtifact(bytes.NewReader(tc.artifact)), tc.bundle)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.True(t, res.Verified)
+			require.Equal(t, test.PQCIdentity, res.Certificate.SubjectAlternativeName)
+			require.Len(t, res.Timestamps, tc.wantTimestamps)
+		})
+	}
+
+	attestations, verified, err := verifyImageAttestationsSigstoreBundles(t.Context(), []*cbundle.LoadedBundle{{V2: attestation}}, hash, &CheckOpts{IgnoreTlog: true, Identities: ids, PQCTrustedMaterial: trustFirst})
+	require.NoError(t, err)
+	require.True(t, verified)
+	require.Len(t, attestations, 1)
 }
 
 type stubPubVerifier struct {

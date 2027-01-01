@@ -237,6 +237,11 @@ func TestPQCOnlyHelpersAndHeader(t *testing.T) {
 	PrintVerificationHeader(ctx, "example.com/img", &cosign.CheckOpts{PQCOnly: true, IgnoreTlog: true, SigVerifier: v65}, true, false)
 	require.Contains(t, stderr.String(), "verified against the specified public key")
 	require.NotContains(t, stderr.String(), "transparency log")
+
+	stderr.Reset()
+	PrintVerificationHeader(ctx, "example.com/img", &cosign.CheckOpts{PQCOnly: true, IgnoreTlog: true}, true, true)
+	require.Contains(t, stderr.String(), "code-signing certificate or signing identity")
+	require.NotContains(t, stderr.String(), "transparency log")
 }
 
 func TestPQCOnlyUpfrontRejectionAcrossCommands(t *testing.T) {

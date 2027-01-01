@@ -136,8 +136,8 @@ func StartMLDSACertificateAuthority(t testing.TB) *MLDSACertificateAuthority {
 	return ca
 }
 
-// Issue returns a certificate for the key.
-func (ca *MLDSACertificateAuthority) Issue(pub crypto.PublicKey) (*x509.Certificate, error) {
+// Issue returns a certificate for the key, with any additional extensions.
+func (ca *MLDSACertificateAuthority) Issue(pub crypto.PublicKey, extensions ...pkix.Extension) (*x509.Certificate, error) {
 	issuer, err := asn1.MarshalWithParams(PQCIssuer, "utf8")
 	if err != nil {
 		return nil, err
@@ -149,10 +149,10 @@ func (ca *MLDSACertificateAuthority) Issue(pub crypto.PublicKey) (*x509.Certific
 		NotAfter:       time.Now().Add(10 * time.Minute),
 		KeyUsage:       x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:    []x509.ExtKeyUsage{x509.ExtKeyUsageCodeSigning},
-		ExtraExtensions: []pkix.Extension{{
+		ExtraExtensions: append([]pkix.Extension{{
 			Id:    asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 57264, 1, 8}, // OIDC issuer (v2)
 			Value: issuer,
-		}},
+		}}, extensions...),
 	}, ca.Intermediates[0], pub, ca.intermediateKey)
 }
 

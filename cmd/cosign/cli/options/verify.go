@@ -54,7 +54,8 @@ func (o *CommonVerifyOptions) AddFlags(cmd *cobra.Command) {
 		"minimum number of verified RFC3161 signed timestamps. When not set explicitly, signed timestamps are required only for bundles with "+
 			"Rekor v2 entries and no Rekor v1 entries. Set to 0 to not require signed timestamps, except for certificate-signed bundles with only "+
 			"Rekor v2 entries, which still require one unless --rekor-threshold=0 because they have no other trusted time. With both thresholds "+
-			"set to 0, certificates are checked against the current time")
+			"set to 0, certificates are checked against the current time. v2 bundles signed with a certificate and no transparency log always "+
+			"require at least one")
 
 	cmd.Flags().IntVar(&o.MaxWorkers, "max-workers", cosign.DefaultMaxWorkers,
 		"the amount of maximum workers for parallel executions")
